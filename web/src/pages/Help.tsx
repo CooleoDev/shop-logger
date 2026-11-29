@@ -41,7 +41,7 @@ export function HelpPage() {
 
       <section className="panel">
         <h2>Signing in</h2>
-        <p className="small">Use an emailed code on your first device, then set a password in <a href="#/settings">Settings</a> and use it everywhere else. The free email service sends at most 2 emails per hour.</p>
+        <p className="small">First time: choose "Email me a sign-in link" here on the website and click the link in the email. Then set a password in <a href="#/settings">Settings</a> and use it everywhere else, including the extension. The free email service sends at most 2 emails per hour.</p>
       </section>
     </div>
   );

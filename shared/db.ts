@@ -41,9 +41,9 @@ export interface Tag {
 
 export type DB = SupabaseClient;
 
-export function makeClient(storage?: SupportedStorage): DB {
+export function makeClient(storage?: SupportedStorage, detectSessionInUrl = false): DB {
   return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage },
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl, flowType: 'implicit', storage },
   });
 }
 

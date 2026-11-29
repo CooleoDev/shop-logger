@@ -91,7 +91,7 @@ function App() {
   if (!session)
     return (
       <div className="page narrow">
-        <Login db={db} />
+        <Login db={db} emailLink />
       </div>
     );
 

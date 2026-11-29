@@ -33,7 +33,7 @@ export function SettingsPage({ data, email }: { data: AppData; email: string }) 
 
       <section className="panel">
         <h2>Password</h2>
-        <p className="small muted">Set a password so other devices can sign in without an emailed code.</p>
+        <p className="small muted">Set a password so other devices can sign in without an emailed link.</p>
         <form
           className="form"
           onSubmit={async (e) => {

@@ -82,7 +82,7 @@ function Popup() {
   }, [session?.user.id]);
 
   if (session === undefined) return <div className="pad"><span className="spinner" /></div>;
-  if (!session) return <div className="pad"><Login db={db} /></div>;
+  if (!session) return <div className="pad"><Login db={db} emailLink={false} /></div>;
 
   const save = async () => {
     if (!v || !tab?.id) return;
