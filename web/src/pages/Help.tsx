@@ -41,7 +41,7 @@ export function HelpPage() {
 
       <section className="panel">
         <h2>Signing in</h2>
-        <p className="small">First time: choose "Email me a sign-in link" here on the website and click the link in the email. Then set a password in <a href="#/settings">Settings</a> and use it everywhere else, including the extension. The free email service sends at most 2 emails per hour.</p>
+        <p className="small">New users (approved email addresses only): choose "Create an account" on the sign-in screen and pick a password. Use the same email and password on every computer, phone and in the extension; your items follow you everywhere. Each account sees only its own items.</p>
       </section>
     </div>
   );

@@ -8,8 +8,9 @@ import { APP_URL } from '../config';
  */
 export function Login({ db, onDone, emailLink }: { db: DB; onDone?: () => void; emailLink: boolean }) {
   const [email, setEmail] = useState(() => localStorage.getItem('sl-email') ?? '');
-  const [mode, setMode] = useState<'password' | 'link'>('password');
+  const [mode, setMode] = useState<'password' | 'link' | 'create'>('password');
   const [password, setPassword] = useState('');
+  const [password2, setPassword2] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
 
@@ -29,9 +30,11 @@ export function Login({ db, onDone, emailLink }: { db: DB; onDone?: () => void; 
             ? emailLink
               ? 'Wrong email or password. If you have not set a password yet, use "Email me a sign-in link".'
               : 'Wrong email or password. Set a password on the Shop Logger website first (Settings).'
-            : /sign-ups are closed|database error saving new user/i.test(t)
-              ? 'This Shop Logger already has an account. Use that email address.'
-              : t,
+            : /limited to approved|database error saving new user/i.test(t)
+              ? 'This email address is not approved for Shop Logger. Ask Leo to add it.'
+              : /already registered/i.test(t)
+                ? 'An account with this email already exists. Sign in with your password instead.'
+                : t,
       });
     } finally {
       setBusy(false);
@@ -51,6 +54,16 @@ export function Login({ db, onDone, emailLink }: { db: DB; onDone?: () => void; 
               if (error) throw error;
               onDone?.();
             });
+          else if (mode === 'create')
+            run(async () => {
+              if (password.length < 8) throw new Error('Use a password of at least 8 characters.');
+              if (password !== password2) throw new Error("The passwords don't match.");
+              const { data, error } = await db.auth.signUp({ email: email.trim(), password });
+              if (error) throw error;
+              if (!data.session)
+                throw new Error('Account created but email confirmation is switched on in Supabase, and confirmation emails cannot be delivered. Ask Leo to turn off "Confirm email".');
+              onDone?.();
+            });
           else
             run(async () => {
               const { error } = await db.auth.signInWithOtp({
@@ -66,14 +79,26 @@ export function Login({ db, onDone, emailLink }: { db: DB; onDone?: () => void; 
           Email
           <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        {mode === 'password' && (
+        {(mode === 'password' || mode === 'create') && (
           <label>
             Password
-            <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input
+              type="password"
+              autoComplete={mode === 'create' ? 'new-password' : 'current-password'}
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        )}
+        {mode === 'create' && (
+          <label>
+            Repeat password
+            <input type="password" autoComplete="new-password" required value={password2} onChange={(e) => setPassword2(e.target.value)} />
           </label>
         )}
         <button className="primary" disabled={busy}>
-          {busy ? <span className="spinner" /> : mode === 'password' ? 'Sign in' : 'Email me a sign-in link'}
+          {busy ? <span className="spinner" /> : mode === 'password' ? 'Sign in' : mode === 'create' ? 'Create account' : 'Email me a sign-in link'}
         </button>
         {msg && <p className={msg.err ? 'err small' : 'small'}>{msg.text}</p>}
         <p className="small muted">
@@ -84,7 +109,11 @@ export function Login({ db, onDone, emailLink }: { db: DB; onDone?: () => void; 
             </>
           ) : mode === 'password' ? (
             <>
-              First time, or no password yet?{' '}
+              New here?{' '}
+              <button type="button" className="link" onClick={() => setMode('create')}>
+                Create an account
+              </button>
+              {' · '}Forgot password?{' '}
               <button type="button" className="link" onClick={() => setMode('link')}>
                 Email me a sign-in link
               </button>
