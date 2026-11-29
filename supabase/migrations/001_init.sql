@@ -41,6 +41,7 @@ create table public.item_tags (
   primary key (item_id, tag_id)
 );
 create index item_tags_tag on public.item_tags (tag_id);
+create index item_tags_user on public.item_tags (user_id);
 
 -- updated_at maintenance
 create function public.touch_updated_at() returns trigger
@@ -85,6 +86,7 @@ begin
     on conflict do nothing;
   delete from public.tags where id = src;
 end $$;
+revoke execute on function public.merge_tags(uuid, uuid) from public, anon;
 grant execute on function public.merge_tags(uuid, uuid) to authenticated;
 
 -- Total bytes of this user's stored images and snapshots (Settings page usage meter).
@@ -94,6 +96,7 @@ language sql stable security invoker set search_path = '' as $$
   from storage.objects
   where bucket_id = 'media' and (storage.foldername(name))[1] = auth.uid()::text;
 $$;
+revoke execute on function public.storage_usage() from public, anon;
 grant execute on function public.storage_usage() to authenticated;
 
 -- Keep-alive target for the daily GitHub Actions ping (free projects pause after a week idle).

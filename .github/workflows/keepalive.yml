@@ -20,7 +20,7 @@ jobs:
       - name: Ping database
         run: |
           URL=$(grep -oP "SUPABASE_URL = '\K[^']+" shared/config.ts)
-          KEY=$(grep -oP "SUPABASE_ANON_KEY = '\K[^']+" shared/config.ts)
+          KEY=$(grep -oP "'\Keyj[^']+|'\KeyJ[^']+" shared/config.ts | head -1)
           curl -fsS -X POST "$URL/rest/v1/rpc/ping" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}'
       - name: Keep the schedule enabled
         run: |
