@@ -1,0 +1,48 @@
+export function HelpPage() {
+  const appUrl = location.origin + location.pathname;
+  const shortcutText = `${appUrl}?url=`;
+  return (
+    <div className="narrow">
+      <h1>Help</h1>
+
+      <section className="panel">
+        <h2>Desktop Chrome: the extension</h2>
+        <ol>
+          <li><a href="shop-logger-extension.zip" download>Download the extension</a> and unzip it into a folder you keep (not a synced cloud folder).</li>
+          <li>Open <code>chrome://extensions</code>, turn on <strong>Developer mode</strong>, click <strong>Load unpacked</strong> and pick the folder that contains <code>manifest.json</code>.</li>
+          <li>Pin it via the puzzle-piece icon. Save a page by clicking the icon or pressing Alt+Shift+S (Option+Shift+S on Mac).</li>
+          <li>Updating: unzip the new version over the same folder, then click the reload arrow on the extension's card.</li>
+        </ol>
+        <p className="small muted">The icon shows ✓ on pages you've saved, and ! on saved pages without a snapshot. Click it to capture one.</p>
+      </section>
+
+      <section className="panel">
+        <h2>Android</h2>
+        <ol>
+          <li>In Chrome, open this site and sign in.</li>
+          <li>Menu ⋮ → <strong>Add to Home screen</strong> (or <strong>Install app</strong>).</li>
+          <li>On a product page: ⋮ → <strong>Share</strong> → <strong>Shop Logger</strong>.</li>
+        </ol>
+      </section>
+
+      <section className="panel">
+        <h2>iPhone and iPad: the "Log Product" Shortcut</h2>
+        <ol>
+          <li>Shortcuts app → <strong>+</strong> → rename to <code>Log Product</code>.</li>
+          <li>Details → turn on <strong>Show in Share Sheet</strong>; accept only <strong>URLs</strong> and <strong>Safari web pages</strong>.</li>
+          <li>Add action <strong>URL Encode</strong> (input: Shortcut Input).</li>
+          <li>Add action <strong>Text</strong> containing this, followed by the <strong>URL Encoded Text</strong> variable:
+            <code className="block">{shortcutText}</code>
+          </li>
+          <li>Add action <strong>Open URLs</strong> (input: Text). Tap Done.</li>
+          <li>On a product page: Share → <strong>Log Product</strong>. Choose <strong>Always Allow</strong> the first time.</li>
+        </ol>
+      </section>
+
+      <section className="panel">
+        <h2>Signing in</h2>
+        <p className="small">Use an emailed code on your first device, then set a password in <a href="#/settings">Settings</a> and use it everywhere else. The free email service sends at most 2 emails per hour.</p>
+      </section>
+    </div>
+  );
+}
