@@ -39,7 +39,7 @@
 
 table.items { width: 100%; border-collapse: collapse; background: var(--panel); font-size: 14px; }
 table.items th, table.items td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: middle; }
-table.items th { cursor: pointer; user-select: none; white-space: nowrap; font-weight: 600; background: var(--chip); position: sticky; top: 41px; }
+table.items th { cursor: pointer; user-select: none; white-space: nowrap; font-weight: 600; background: var(--chip); }
 table.items td.num { text-align: right; white-space: nowrap; }
 table.items img { width: 40px; height: 40px; object-fit: contain; background: #fff; display: block; }
 table.items .chip { font-size: 12px; line-height: 16px; padding: 0 6px; }
