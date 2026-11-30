@@ -57,7 +57,7 @@ describe('extract', () => {
         {"@type":"Product","name":"Brass Sconce &amp; Shade","image":["/img/s1.jpg"],
          "offers":{"@type":"Offer","price":"249.00","priceCurrency":"usd"}}]}</script></head></html>`;
     const r = extract(pageDataFromHtml(html, 'https://www.rejuvenation.com/products/sconce'));
-    expect(r).toEqual({
+    expect(r).toMatchObject({
       title: 'Brass Sconce & Shade',
       image: 'https://www.rejuvenation.com/img/s1.jpg',
       price: 249,
@@ -93,6 +93,26 @@ describe('extract', () => {
     expect(r.image).toBe('https://a.com/hero.jpg');
     expect(r.title).toBe('Plain page');
     expect(r.price).toBeNull();
+  });
+  it('captures description, specs and readable page text', () => {
+    const html = `<html><head><meta name="description" content="Meta desc">
+      <script type="application/ld+json">{"@type":"Product","name":"Sconce","description":"Hand-finished brass &amp; opal glass.",
+        "brand":{"@type":"Brand","name":"Rejuvenation"},"material":"Brass","color":["Aged Brass","Opal"],
+        "width":{"@type":"QuantitativeValue","value":5.5,"unitText":"in"},
+        "additionalProperty":[{"@type":"PropertyValue","name":"Bulb Type","value":"E26"}]}</script></head>
+      <body><nav>Menu Shop Sale</nav><main><h1>Sconce</h1><p>Hand-finished brass.</p><script>var x=1</script>
+      <ul><li>Width: 5.5in</li><li>UL listed for damp locations</li></ul></main><footer>Footer stuff</footer></body></html>`;
+    const r = extract(pageDataFromHtml(html, 'https://shop.com/p'));
+    expect(r.description).toBe('Hand-finished brass & opal glass.');
+    expect(r.specs).toEqual({ brand: 'Rejuvenation', material: 'Brass', color: 'Aged Brass, Opal', width: '5.5 in', 'bulb type': 'E26' });
+    expect(r.pageText).toContain('UL listed for damp locations');
+    expect(r.pageText).not.toContain('var x');
+    expect(r.pageText).not.toContain('Footer stuff');
+  });
+  it('falls back to meta description', () => {
+    const r = extract(pageDataFromHtml('<meta name="description" content="A rug.">', 'https://a.com'));
+    expect(r.description).toBe('A rug.');
+    expect(r.specs).toEqual({});
   });
   it('survives malformed JSON-LD', () => {
     const html = `<title>T</title><script type="application/ld+json">{bad json</script>`;

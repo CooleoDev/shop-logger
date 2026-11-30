@@ -1,4 +1,4 @@
-import { ensureTags, upsertItem, type CaptureSource, type DB, type Item, type Tag } from '../db';
+import { ensureTags, upsertItem, type CaptureSource, type DB, type Details, type Item, type Tag } from '../db';
 import { priceFromText, type FormValues } from './ItemForm';
 
 export function formFromItem(item: Item, tags: Tag[]): FormValues {
@@ -15,7 +15,7 @@ export function formFromItem(item: Item, tags: Tag[]): FormValues {
   };
 }
 
-export async function saveForm(db: DB, v: FormValues, allTags: Tag[], source: CaptureSource): Promise<Item> {
+export async function saveForm(db: DB, v: FormValues, allTags: Tag[], source: CaptureSource, details?: Details | null): Promise<Item> {
   const tags = await ensureTags(db, v.tags, allTags);
   const price = priceFromText(v.price);
   return upsertItem(
@@ -30,6 +30,7 @@ export async function saveForm(db: DB, v: FormValues, allTags: Tag[], source: Ca
       status: v.status,
       notes: v.notes,
       capture_source: source,
+      ...(details ?? {}),
     },
     tags.map((t) => t.id),
   );

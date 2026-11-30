@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { AppData } from '../main';
 import { db } from '../db';
-import { ensureTags, fetchMeta, setItemTags, storeImage, updateItem } from '../../../shared/db';
+import { detailsPatch, ensureTags, fetchMeta, metaDetails, setItemTags, storeImage, updateItem } from '../../../shared/db';
 import { domainOf, normalizeUrl } from '../../../shared/normalize';
 const importer = () => import('../../../shared/importUrls');
 
@@ -45,6 +45,7 @@ export function ImportPage({ data }: { data: AppData }) {
         if (m.ok) {
           await updateItem(db, c.id, {
             title: m.title ?? domainOf(c.url), retailer: m.retailer, image_url: m.image, price_at_save: m.price, currency: m.price == null ? null : m.currency,
+            ...(detailsPatch(metaDetails(m)) as any),
           });
           if (m.image) await storeImage(db, c.id, m.image);
         } else failed++;

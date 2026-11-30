@@ -1,6 +1,6 @@
 // Supabase Edge Function: server-side page fetch for mobile, manual and imported items (spec C10, C11, I1).
 // Actions:
-//   { action: "meta", url }                    -> { ok, title, image, price, currency, retailer, status }
+//   { action: "meta", url }                    -> { ok, title, image, price, currency, retailer, description, specs, pageText, status }
 //   { action: "store-image", item_id, image_url } -> copies the product image into storage, sets items.image_path
 // Requires a signed-in user's JWT (verify_jwt on).
 
@@ -108,7 +108,8 @@ Deno.serve(async (req) => {
       if (!res.ok) return json({ ok: false, status: res.status, error: `site returned ${res.status}` });
       const data = extract(pageDataFromHtml(html, res.url || url.toString()));
       const blocked = !data.title || /access denied|robot|captcha|just a moment|attention required/i.test(data.title);
-      return json({ ok: !blocked, status: res.status, ...data, ...(blocked ? { error: 'site blocked the request' } : {}) });
+      if (blocked) return json({ ok: false, status: res.status, error: 'site blocked the request', title: null, image: null, price: null, currency: null, retailer: data.retailer, description: null, specs: {}, pageText: null });
+      return json({ ok: true, status: res.status, ...data });
     } catch (e) {
       return json({ ok: false, error: String((e as Error).message ?? e) });
     }

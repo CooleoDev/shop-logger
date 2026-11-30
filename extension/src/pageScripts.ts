@@ -19,7 +19,11 @@ export function collectPageData() {
     if (r.top + window.scrollY > vh * 1.5) return; // product images sit near the top
     images.push({ src, area: Math.round(r.width * r.height) });
   });
-  return { url: location.href, title: document.title, metas, jsonLd, images };
+  const main = (document.querySelector('main, [role="main"], #main, #content') as HTMLElement | null) ?? null;
+  const body = document.body as HTMLElement | null;
+  let text = main && main.innerText.length > 1500 ? main.innerText : body ? body.innerText : '';
+  text = text.slice(0, 60000);
+  return { url: location.href, title: document.title, metas, jsonLd, images, text };
 }
 
 /** Measures the page and remembers the scroll position (full-page capture, spec C5). */

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppData } from '../main';
 import { db } from '../db';
-import { fetchMeta, findByUrl, storeImage, type CaptureSource, type Item } from '../../../shared/db';
+import { fetchMeta, findByUrl, metaDetails, storeImage, type CaptureSource, type Details, type Item } from '../../../shared/db';
 import { domainOf } from '../../../shared/normalize';
 import { ItemForm, emptyForm, type FormValues } from '../../../shared/ui/ItemForm';
 import { formFromItem, saveForm } from '../../../shared/ui/formSave';
@@ -19,6 +19,7 @@ export function AddPage({ data, query }: { data: AppData; query: URLSearchParams
   const [note, setNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [details, setDetails] = useState<Details | null>(null);
   const started = useRef('');
 
   const load = async (target: string) => {
@@ -41,6 +42,7 @@ export function AddPage({ data, query }: { data: AppData; query: URLSearchParams
       }
       setExisting(null);
       const m = await fetchMeta(db, target);
+      setDetails(metaDetails(m));
       const f = emptyForm(target.trim());
       f.title = m.title ?? domainOf(target);
       f.retailer = m.retailer ?? '';
@@ -112,7 +114,7 @@ export function AddPage({ data, query }: { data: AppData; query: URLSearchParams
             setBusy(true);
             setErr(null);
             try {
-              const saved = await saveForm(db, v, [...data.tags], existing?.capture_source ?? source);
+              const saved = await saveForm(db, v, [...data.tags], existing?.capture_source ?? source, details);
               if (saved.image_url && !saved.image_path) storeImage(db, saved.id, saved.image_url).then(() => data.reload());
               setPhase('saved');
               data.reload();

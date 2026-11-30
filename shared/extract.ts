@@ -8,6 +8,7 @@ export interface PageData {
   metas: { key: string; content: string }[]; // key = property or name or itemprop, lowercased
   jsonLd: string[]; // raw text of <script type="application/ld+json"> blocks
   images?: { src: string; area: number }[]; // visible images with rendered area (DOM only)
+  text?: string; // readable page text (main content first)
 }
 
 export interface Extracted {
@@ -16,7 +17,12 @@ export interface Extracted {
   price: number | null;
   currency: string | null;
   retailer: string | null;
+  description: string | null;
+  specs: Record<string, string>;
+  pageText: string | null;
 }
+
+export const MAX_PAGE_TEXT = 20000;
 
 export function parsePrice(v: unknown): number | null {
   if (v == null) return null;
@@ -81,6 +87,32 @@ function offerPrice(offers: any): { price: number | null; currency: string | nul
   return { price: null, currency: null };
 }
 
+const str = (v: any): string | null => {
+  if (v == null) return null;
+  if (typeof v === 'string' || typeof v === 'number') return decodeEntities(String(v)) || null;
+  if (Array.isArray(v)) return v.map(str).filter(Boolean).join(', ') || null;
+  if (typeof v === 'object') {
+    if (v.name) return str(v.name);
+    if (v.value != null) return [str(v.value), str(v.unitText ?? v.unitCode)].filter(Boolean).join(' ') || null;
+  }
+  return null;
+};
+
+/** Product facts from schema.org: brand, material, color, size, dimensions, ids, extra properties. */
+function specsFrom(node: any): Record<string, string> {
+  const out: Record<string, string> = {};
+  const put = (k: string, v: any) => {
+    const s = str(v);
+    if (s && s.length <= 300 && Object.keys(out).length < 40) out[k] = s;
+  };
+  put('brand', node.brand ?? node.manufacturer);
+  for (const k of ['material', 'color', 'pattern', 'size', 'width', 'height', 'depth', 'weight', 'model', 'sku', 'mpn', 'gtin', 'gtin13', 'gtin12', 'category'])
+    put(k, node[k]);
+  const extra = Array.isArray(node.additionalProperty) ? node.additionalProperty : node.additionalProperty ? [node.additionalProperty] : [];
+  for (const p of extra) if (p?.name) put(String(p.name).toLowerCase().slice(0, 60), p.value);
+  return out;
+}
+
 function fromJsonLd(blocks: string[]): Partial<Extracted> {
   for (const raw of blocks) {
     let data: any;
@@ -104,6 +136,8 @@ function fromJsonLd(blocks: string[]): Partial<Extracted> {
           image: firstImage(node.image),
           price: variantPrice.price,
           currency: variantPrice.currency,
+          description: node.description ? decodeEntities(String(node.description)) : null,
+          specs: specsFrom(node),
         };
       }
     }
@@ -174,6 +208,11 @@ export function extract(page: PageData): Extracted {
   if (price != null && !currency) currency = 'USD';
 
   const retailer = meta('og:site_name', 'application-name') || prettyDomain(page.url);
+  const description = ld.description || meta('og:description', 'description', 'twitter:description');
+  const specs = { ...(ld.specs ?? {}) };
+  const metaBrand = meta('product:brand', 'og:brand');
+  if (metaBrand && !specs.brand) specs.brand = metaBrand;
+  const text = page.text ? page.text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_PAGE_TEXT) : '';
 
   return {
     title: title ? title.slice(0, 300) : null,
@@ -181,7 +220,39 @@ export function extract(page: PageData): Extracted {
     price,
     currency: currency ? currency.toUpperCase().slice(0, 3) : null,
     retailer: retailer ? retailer.slice(0, 100) : null,
+    description: description ? description.slice(0, 5000) : null,
+    specs,
+    pageText: text || null,
   };
+}
+
+/** Readable text from raw HTML (server side): drops scripts, styles, nav chrome, tags. */
+export function textFromHtml(html: string): string {
+  let body = html.replace(/<(script|style|noscript|svg|template|iframe)[\s\S]*?<\/\1>/gi, ' ');
+  const main = /<main[\s\S]*?<\/main>/i.exec(body);
+  if (main && main[0].length > 2000) body = main[0];
+  body = body
+    .replace(/<(nav|footer|header)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/(p|div|li|h\d|tr|section|article|br)>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+  return decodeEntitiesKeepLines(body)
+    .split('\n')
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length > 1)
+    .join('\n');
+}
+
+function decodeEntitiesKeepLines(s: string): string {
+  return s
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
 }
 
 /** Builds PageData from raw HTML (server side, no DOM available). */
@@ -203,5 +274,5 @@ export function pageDataFromHtml(html: string, url: string): PageData {
     jsonLd.push(m[1]);
   }
   const t = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head);
-  return { url, title: t ? t[1] : '', metas, jsonLd };
+  return { url, title: t ? t[1] : '', metas, jsonLd, text: textFromHtml(head) };
 }

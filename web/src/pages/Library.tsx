@@ -60,7 +60,7 @@ export function Library({ data, query }: { data: AppData; query: URLSearchParams
         if (p.match === 'all' ? !activeTags.every(has) : !activeTags.some(has)) return false;
       }
       if (q) {
-        const hay = [i.title, i.retailer, i.notes, i.url, ...i.tag_ids.map((t) => tagName.get(t))].join(' ').toLowerCase();
+        const hay = [i.title, i.retailer, i.notes, i.url, i.description, ...Object.values(i.specs ?? {}), ...i.tag_ids.map((t) => tagName.get(t))].join(' ').toLowerCase();
         if (!q.split(/\s+/).every((w) => hay.includes(w))) return false;
       }
       return true;

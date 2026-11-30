@@ -30,6 +30,10 @@ export interface Item {
   capture_source: CaptureSource;
   created_at: string;
   updated_at: string;
+  description: string | null;
+  specs: Record<string, string>;
+  details_at: string | null;
+  page_text?: string | null; // loaded only on demand (large)
   tag_ids: string[];
 }
 
@@ -48,7 +52,7 @@ export function makeClient(storage?: SupportedStorage, detectSessionInUrl = fals
 }
 
 const ITEM_COLS =
-  'id,url,url_normalized,title,retailer,image_url,image_path,snapshot_path,price_at_save,currency,status,notes,capture_source,created_at,updated_at,item_tags(tag_id)';
+  'id,url,url_normalized,title,retailer,image_url,image_path,snapshot_path,price_at_save,currency,status,notes,capture_source,created_at,updated_at,description,specs,details_at,item_tags(tag_id)';
 
 function toItem(r: any): Item {
   const { item_tags, ...rest } = r;
@@ -146,6 +150,28 @@ export interface ItemInput {
   status?: Status;
   notes?: string;
   capture_source?: CaptureSource;
+  description?: string | null;
+  specs?: Record<string, string>;
+  page_text?: string | null;
+}
+
+export interface Details {
+  description: string | null;
+  specs: Record<string, string>;
+  page_text: string | null;
+}
+
+/** Product details worth saving (only when something was found). */
+export function detailsPatch(d: Partial<Details> | null | undefined): Record<string, unknown> {
+  if (!d) return {};
+  const has = !!(d.description || d.page_text || (d.specs && Object.keys(d.specs).length));
+  if (!has) return {};
+  return {
+    description: d.description ?? null,
+    specs: d.specs ?? {},
+    page_text: d.page_text ?? null,
+    details_at: new Date().toISOString(),
+  };
 }
 
 /** Inserts a new item, or updates the existing one with the same normalized URL. */
@@ -158,13 +184,15 @@ export async function upsertItem(db: DB, input: ItemInput, tagIds: string[]): Pr
     for (const k of ['title', 'retailer', 'image_url', 'price_at_save', 'currency', 'status', 'notes'] as const) {
       if (input[k] !== undefined) patch[k] = input[k];
     }
+    Object.assign(patch, detailsPatch(input));
     const { error } = await db.from('items').update(patch).eq('id', existing.id);
     if (error) throw error;
     id = existing.id;
   } else {
+    const { description, specs, page_text, ...base } = input;
     const { data, error } = await db
       .from('items')
-      .insert({ ...input, url: input.url.trim(), url_normalized })
+      .insert({ ...base, ...detailsPatch({ description, specs, page_text }), url: input.url.trim(), url_normalized })
       .select('id')
       .single();
     if (error) throw error;
@@ -213,7 +241,18 @@ export interface Meta {
   price: number | null;
   currency: string | null;
   retailer: string | null;
+  description?: string | null;
+  specs?: Record<string, string>;
+  pageText?: string | null;
   error?: string;
+}
+
+export const metaDetails = (m: Meta | null | undefined): Details | null =>
+  m ? { description: m.description ?? null, specs: m.specs ?? {}, page_text: m.pageText ?? null } : null;
+
+export async function getPageText(db: DB, id: string): Promise<string | null> {
+  const { data } = await db.from('items').select('page_text').eq('id', id).maybeSingle();
+  return data?.page_text ?? null;
 }
 
 export async function fetchMeta(db: DB, url: string): Promise<Meta> {

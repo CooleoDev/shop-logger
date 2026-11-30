@@ -6,7 +6,7 @@ import './popup.css';
 import { makeExtClient } from './chromeStorage';
 import { collectPageData } from './pageScripts';
 import { extract, type Extracted } from '../../shared/extract';
-import { findByUrl, listTags, type Item, type Tag } from '../../shared/db';
+import { findByUrl, listTags, type Details, type Item, type Tag } from '../../shared/db';
 import { APP_URL, APP_VERSION } from '../../shared/config';
 import { Login } from '../../shared/ui/Login';
 import { ItemForm, emptyForm, type FormValues } from '../../shared/ui/ItemForm';
@@ -25,6 +25,7 @@ function Popup() {
   const [phase, setPhase] = useState<'loading' | 'form' | 'saving' | 'saved' | 'unsupported'>('loading');
   const [err, setErr] = useState<string | null>(null);
   const [lastErr, setLastErr] = useState<string | null>(null);
+  const [details, setDetails] = useState<Details | null>(null);
 
   useEffect(() => {
     db.auth.getSession().then(({ data }) => setSession(data.session));
@@ -42,7 +43,7 @@ function Popup() {
         setPhase('unsupported');
         return;
       }
-      let ex: Extracted = { title: t.title ?? null, image: null, price: null, currency: null, retailer: null };
+      let ex: Extracted = { title: t.title ?? null, image: null, price: null, currency: null, retailer: null, description: null, specs: {}, pageText: null };
       const pagePromise = chrome.scripting
         .executeScript({ target: { tabId: t.id }, func: collectPageData })
         .then((r) => (r[0]?.result ? extract(r[0].result) : ex))
@@ -50,6 +51,7 @@ function Popup() {
       try {
         const [allTags, dup, page] = await Promise.all([listTags(db), findByUrl(db, t.url), pagePromise]);
         ex = page;
+        setDetails({ description: ex.description, specs: ex.specs, page_text: ex.pageText });
         setTags(allTags);
         if (dup) {
           const f = formFromItem(dup, allTags);
@@ -89,7 +91,7 @@ function Popup() {
     setPhase('saving');
     setErr(null);
     try {
-      const item = await saveForm(db, v, [...tags], 'extension');
+      const item = await saveForm(db, v, [...tags], 'extension', details);
       const needSnap = !item.snapshot_path || retake;
       const needImage = !!item.image_url && (!item.image_path || item.image_url !== existing?.image_url);
       const req: CaptureRequest = { type: 'capture', tabId: tab.id, itemId: item.id, imageUrl: item.image_url, snapshot: needSnap, image: needImage };
