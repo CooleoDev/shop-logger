@@ -8,5 +8,14 @@ export default defineConfig({
   root,
   base: process.env.BASE_PATH ?? '/shop-logger/',
   plugins: [react()],
-  build: { outDir: fileURLToPath(new URL('../dist', import.meta.url)), emptyOutDir: true },
+  build: {
+    outDir: fileURLToPath(new URL('../dist', import.meta.url)),
+    emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        consent: fileURLToPath(new URL('./oauth/consent.html', import.meta.url)),
+      },
+    },
+  },
 });
