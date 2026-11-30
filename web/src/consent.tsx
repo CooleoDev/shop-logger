@@ -73,8 +73,12 @@ function Consent() {
           {details.scope && <tr><td className="muted">Permissions</td><td>{details.scope}</td></tr>}
         </tbody>
       </table>
+      <p className="banner warn small">
+        Signed in to Shop Logger as <strong>{session.user.email}</strong>.{' '}
+        <button className="link" onClick={() => db.auth.signOut({ scope: 'local' })}>Not you? Switch account</button>
+      </p>
       <div className="btnrow">
-        <button className="primary" disabled={busy} onClick={() => decide(true)}>Approve</button>
+        <button className="primary" disabled={busy} onClick={() => decide(true)}>Approve as {session.user.email}</button>
         <button disabled={busy} onClick={() => decide(false)}>Deny</button>
       </div>
       <p className="small muted" style={{ marginTop: 12 }}>Only approve if you just started connecting an assistant yourself.</p>
