@@ -30,24 +30,23 @@ async function loadIndex(force = false): Promise<Index | null> {
   return idx;
 }
 
+// Badge calls reject if the tab was closed in the meantime; that is harmless, so swallow it.
+const badge = (tabId: number, text: string, color?: string, title?: string) => {
+  chrome.action.setBadgeText({ tabId, text }).catch(() => {});
+  if (color) chrome.action.setBadgeBackgroundColor({ tabId, color }).catch(() => {});
+  if (title) chrome.action.setTitle({ tabId, title }).catch(() => {});
+};
+
 async function updateBadge(tabId: number, url?: string) {
-  if (!url || !/^https?:/.test(url)) {
-    chrome.action.setBadgeText({ tabId, text: '' });
-    return;
-  }
-  const idx = await loadIndex();
-  const state = idx?.urls[normalizeUrl(url)];
-  if (state === undefined) {
-    chrome.action.setBadgeText({ tabId, text: '' });
-    chrome.action.setTitle({ tabId, title: 'Save to Shop Logger' });
-  } else if (state) {
-    chrome.action.setBadgeText({ tabId, text: '✓' });
-    chrome.action.setBadgeBackgroundColor({ tabId, color: '#2e7d4f' });
-    chrome.action.setTitle({ tabId, title: 'Saved in Shop Logger' });
-  } else {
-    chrome.action.setBadgeText({ tabId, text: '!' });
-    chrome.action.setBadgeBackgroundColor({ tabId, color: '#b26a00' });
-    chrome.action.setTitle({ tabId, title: 'Saved, but no page snapshot yet. Click to capture one.' });
+  try {
+    if (!url || !/^https?:/.test(url)) return badge(tabId, '');
+    const idx = await loadIndex();
+    const state = idx?.urls[normalizeUrl(url)];
+    if (state === undefined) badge(tabId, '', undefined, 'Save to Shop Logger');
+    else if (state) badge(tabId, '✓', '#2e7d4f', 'Saved in Shop Logger');
+    else badge(tabId, '!', '#b26a00', 'Saved, but no page snapshot yet. Click to capture one.');
+  } catch {
+    /* tab gone or offline: nothing to show */
   }
 }
 
@@ -137,8 +136,7 @@ async function handleCapture(req: CaptureRequest) {
   if (!uid) return;
   const errors: string[] = [];
   if (req.snapshot) {
-    chrome.action.setBadgeText({ tabId: req.tabId, text: '…' });
-    chrome.action.setBadgeBackgroundColor({ tabId: req.tabId, color: '#2f5d8a' });
+    badge(req.tabId, '…', '#2f5d8a');
     try {
       const blob = await captureFullPage(req.tabId);
       const path = `${uid}/snapshots/${req.itemId}.jpg`;
