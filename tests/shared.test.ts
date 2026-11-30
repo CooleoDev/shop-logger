@@ -119,3 +119,11 @@ describe('extract', () => {
     expect(extract(pageDataFromHtml(html, 'https://a.com')).title).toBe('T');
   });
 });
+
+import { fillTemplate, TEMPLATES } from '../shared/suggest';
+describe('suggestion templates', () => {
+  it('fills count and tags', () => {
+    expect(fillTemplate(TEMPLATES[0].text, 8, ['sconce', 'bathroom'])).toBe('Find 8 products similar to my saved "sconce" + "bathroom" items, in the same price range.');
+    expect(fillTemplate(TEMPLATES[0].text, 3, [])).toBe('Find 3 products similar to my saved items, in the same price range.');
+  });
+});

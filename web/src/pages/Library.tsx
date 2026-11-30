@@ -8,6 +8,7 @@ import {
 import { itemsToCsv } from '../../../shared/csv';
 import { imgSrc, useImageUrls } from '../useImages';
 import { ItemDetail } from '../components/ItemDetail';
+import { AskAI } from '../components/AskAI';
 
 type SortKey = 'date' | 'title' | 'retailer' | 'price';
 interface Prefs {
@@ -30,12 +31,13 @@ function loadPrefs(): Prefs {
   }
 }
 
-export function Library({ data, query }: { data: AppData; query: URLSearchParams }) {
+export function Library({ data, query, onRequestCreated }: { data: AppData; query: URLSearchParams; onRequestCreated?: () => void }) {
   const { items, tags, loading, error, reload } = data;
   const [p, setP] = useState<Prefs>(loadPrefs);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(query.get('item'));
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const set = (patch: Partial<Prefs>) => setP((x) => ({ ...x, ...patch }));
   useEffect(() => {
     try {
@@ -162,6 +164,7 @@ export function Library({ data, query }: { data: AppData; query: URLSearchParams
         <button onClick={() => set({ view: p.view === 'grid' ? 'table' : 'grid' })}>{p.view === 'grid' ? 'Table view' : 'Grid view'}</button>
         <span className="sep" />
         <button onClick={() => exportCsv(filtered)} disabled={!filtered.length}>Export CSV ({filtered.length})</button>
+        <button className="primary" onClick={() => setAsking(true)} disabled={!items.length} title="Ask your AI assistant for suggestions based on the selected tags">Ask AI</button>
         <button onClick={() => reload()} disabled={loading}>{loading ? <span className="spinner" /> : 'Refresh'}</button>
       </div>
 
@@ -234,6 +237,10 @@ export function Library({ data, query }: { data: AppData; query: URLSearchParams
             </section>
           ))
         : renderList(filtered)}
+
+      {asking && (
+        <AskAI tags={tags} initialTagIds={activeTags} itemCount={items.length} onClose={() => setAsking(false)} onCreated={() => onRequestCreated?.()} />
+      )}
 
       {openItem && (
         <ItemDetail

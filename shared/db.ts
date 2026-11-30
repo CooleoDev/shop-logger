@@ -4,7 +4,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config';
 import { normalizeUrl } from './normalize';
 
 export type Status = 'candidate' | 'wishlist' | 'purchased' | 'rejected';
-export type CaptureSource = 'extension' | 'android_share' | 'ios_shortcut' | 'manual' | 'import';
+export type CaptureSource = 'extension' | 'android_share' | 'ios_shortcut' | 'manual' | 'import' | 'ai_suggestion';
 
 export const STATUSES: { value: Status; label: string }[] = [
   { value: 'candidate', label: 'Candidate' },

@@ -1,10 +1,25 @@
-// Shop Logger connector (MCP server). Proof-of-concept: read-only tools.
+// Shop Logger connector (MCP server).
 // Every request runs as the signed-in Shop Logger user (OAuth via Supabase Auth), so row-level
-// security limits each AI assistant to that user's own items.
+// security limits each AI assistant to that user's own data. Tools are deliberately narrow:
+// read items, process suggestion requests, save taste profiles, add suggestions. No deletes.
 import { createMcpHandler, McpServer } from 'npm:@modelcontextprotocol/server@^2.4.0';
 import { pipeline } from 'npm:@supabase/middleware@1';
 import { withOAuthProtectedResource, withSupabase } from 'npm:@supabase/server@1';
 import { z } from 'npm:zod@^4.3.6';
+import { normalizeUrl } from './normalize.ts';
+
+const INSTRUCTIONS = `Shop Logger holds products the user has saved while shopping, each with tags (e.g. "sconce", "bathroom", "Colby Cabins"), a status, notes, price, retailer, product description, specs, and a stored product photo.
+Status meaning: purchased and wishlist = strong evidence of the user's taste; candidate = being considered; rejected = "not this". The user's notes override everything.
+
+SUGGESTION REQUESTS. The user creates requests in the Shop Logger app ("find similar sconces under $300", etc.). When asked to check Shop Logger, or to process requests:
+1. list_requests, then for each queued request call get_request (this marks it as working). It returns the request, the saved items behind its tags, the current taste profile per tag, suggestions the user dismissed (with reasons), and URLs to avoid.
+2. Look at the photos of representative items with get_item_image (purchased and wishlist first; about 4 to 8 photos).
+3. Build or refresh a taste profile per tag and save it with save_taste_profile: price band, materials and finishes, style, scale and dimensions, typical retailers and their price tier, and what to avoid. If the existing profile was written by the user, keep their wording and only add to it.
+4. Search the web for products that fit the request text and the taste profile. Respect budget_max, exclude_retailers and max_results. Include retailers similar in price tier and style to the ones the user already uses, not only the same stores.
+5. Open every product page you intend to suggest. Confirm it is live, in stock where shown, and note the current price. Never invent or guess URLs. Skip anything in avoid_urls or similar to dismissed suggestions.
+6. Save results with add_suggestions: product page URL, title, retailer, price, currency, image URL if you have one, and a one-sentence reason that refers to the user's saved items or profile.
+7. Finish with complete_request and a short note (what you searched, anything you could not verify). Fewer, verified suggestions are better than many unverified ones. If nothing suitable was found, complete the request with a note saying so.
+Results appear in the Shop Logger app's Suggestions page; the user does not need them repeated in the chat beyond a short summary.`;
 
 const text = (v: unknown) => ({ content: [{ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v, null, 1) }] });
 
@@ -20,7 +35,7 @@ const shape = (r: any, full = false) => ({
   status: r.status,
   tags: (r.item_tags ?? []).map((t: any) => t.tags?.name).filter(Boolean),
   notes: r.notes || undefined,
-  description: r.description ? (full ? r.description : r.description.slice(0, 600)) : undefined,
+  description: r.description ? (full ? r.description : r.description.slice(0, 400)) : undefined,
   specs: r.specs && Object.keys(r.specs).length ? r.specs : undefined,
   url: r.url,
   image_url: r.image_url,
@@ -36,23 +51,33 @@ const toB64 = (buf: ArrayBuffer) => {
   return btoa(bin);
 };
 
+const httpUrl = z.string().max(4000).refine((s) => /^https?:\/\//i.test(s), 'must be an http(s) URL');
+
 Deno.serve(
   pipeline([withOAuthProtectedResource(), withSupabase({ auth: 'user' })], async (req: Request, ctx: any) => {
     const supabase = ctx.supabase;
+
+    const tagNames = async (ids: string[]) => {
+      if (!ids?.length) return [];
+      const { data } = await supabase.from('tags').select('id,name').in('id', ids);
+      return (data ?? []) as { id: string; name: string }[];
+    };
+
     const handler = createMcpHandler(() => {
-      const server = new McpServer({ name: 'shop-logger', version: '0.1.0' });
+      const server = new McpServer({ name: 'shop-logger', version: '0.2.0' }, { instructions: INSTRUCTIONS });
 
       server.registerTool(
         'whoami',
         {
-          description: 'Shows which Shop Logger account this connection uses and how many items it has.',
+          description: 'Shows which Shop Logger account this connection uses, its item count, and how many suggestion requests are queued.',
           inputSchema: z.object({}),
           annotations: { readOnlyHint: true },
         },
         async () => {
           const { data: u } = await supabase.auth.getUser();
           const { count } = await supabase.from('items').select('id', { count: 'exact', head: true });
-          return text({ email: u?.user?.email ?? null, items: count ?? 0 });
+          const { count: queued } = await supabase.from('suggestion_requests').select('id', { count: 'exact', head: true }).eq('status', 'queued');
+          return text({ email: u?.user?.email ?? null, items: count ?? 0, queued_requests: queued ?? 0 });
         },
       );
 
@@ -74,9 +99,7 @@ Deno.serve(
         'list_items',
         {
           description:
-            'Lists saved products (products the user is considering or has bought), optionally filtered by tag and status. ' +
-            'Status meaning: purchased and wishlist = strong likes, candidate = considering, rejected = not this. ' +
-            'Notes are the user\'s own comments and take priority.',
+            'Lists saved products, optionally filtered by tag and status. Status meaning: purchased and wishlist = strong likes, candidate = considering, rejected = not this. Notes are the user\'s own comments and take priority.',
           inputSchema: z.object({
             tag: z.string().optional().describe('Tag name, e.g. "sconce" (case-insensitive)'),
             status: z.enum(['candidate', 'wishlist', 'purchased', 'rejected']).optional(),
@@ -137,6 +160,165 @@ Deno.serve(
           if (!blob || !blob.type.startsWith('image/')) return text('No image available for this item.');
           if (blob.size > 4_000_000) return text(`Image too large to return; view it at ${item.image_url}`);
           return { content: [{ type: 'image' as const, data: toB64(await blob.arrayBuffer()), mimeType: blob.type }] };
+        },
+      );
+
+      server.registerTool(
+        'list_requests',
+        {
+          description: 'Lists suggestion requests the user created in the Shop Logger app. Defaults to queued ones (waiting to be processed).',
+          inputSchema: z.object({ status: z.enum(['queued', 'working', 'done', 'failed', 'cancelled', 'all']).default('queued') }),
+          annotations: { readOnlyHint: true },
+        },
+        async ({ status }: { status: string }) => {
+          let q = supabase.from('suggestion_requests').select('id,tag_ids,template,request_text,max_results,budget_max,exclude_retailers,status,created_at').order('created_at').limit(20);
+          if (status !== 'all') q = q.eq('status', status);
+          const { data, error } = await q;
+          if (error) throw new Error(error.message);
+          const out = [];
+          for (const r of data ?? []) out.push({ ...r, tags: (await tagNames(r.tag_ids)).map((t) => t.name), tag_ids: undefined });
+          return text({ requests: out, note: out.length ? 'Call get_request for each one to process it.' : 'Nothing to process.' });
+        },
+      );
+
+      server.registerTool(
+        'get_request',
+        {
+          description:
+            'Starts processing one suggestion request: marks it as working and returns everything needed: the request, the saved items behind its tags, taste profiles, dismissed suggestions with reasons, and URLs to avoid.',
+          inputSchema: z.object({ id: z.string().uuid() }),
+        },
+        async ({ id }: { id: string }) => {
+          const { data: r, error } = await supabase.from('suggestion_requests').select('*').eq('id', id).maybeSingle();
+          if (error) throw new Error(error.message);
+          if (!r) throw new Error('Request not found');
+          if (r.status === 'queued') await supabase.from('suggestion_requests').update({ status: 'working', started_at: new Date().toISOString() }).eq('id', id);
+          const tags = await tagNames(r.tag_ids);
+          let itemIds: string[] | null = null;
+          if (tags.length) {
+            const { data: links } = await supabase.from('item_tags').select('item_id,tag_id').in('tag_id', tags.map((t) => t.id));
+            const counts = new Map<string, number>();
+            for (const l of links ?? []) counts.set(l.item_id, (counts.get(l.item_id) ?? 0) + 1);
+            // items carrying all of the request's tags; fall back to any of them
+            itemIds = [...counts.entries()].filter(([, n]) => n === tags.length).map(([i]) => i);
+            if (!itemIds.length) itemIds = [...counts.keys()];
+          }
+          let iq = supabase.from('items').select(ITEM_COLS).order('created_at', { ascending: false }).limit(60);
+          if (itemIds) iq = iq.in('id', itemIds.length ? itemIds : ['00000000-0000-0000-0000-000000000000']);
+          const { data: items } = await iq;
+          const { data: profiles } = tags.length
+            ? await supabase.from('taste_profiles').select('tag_id,profile,updated_by,updated_at').in('tag_id', tags.map((t) => t.id))
+            : { data: [] };
+          const { data: dismissed } = await supabase.from('suggestions').select('title,retailer,price,url,dismiss_reason').eq('status', 'dismissed').order('created_at', { ascending: false }).limit(40);
+          const { data: allUrls } = await supabase.from('items').select('url_normalized').limit(5000);
+          const { data: sugUrls } = await supabase.from('suggestions').select('url_normalized').limit(5000);
+          return text({
+            request: {
+              id: r.id,
+              text: r.request_text,
+              template: r.template,
+              tags: tags.map((t) => t.name),
+              max_results: r.max_results,
+              budget_max: r.budget_max == null ? null : Number(r.budget_max),
+              exclude_retailers: r.exclude_retailers || null,
+            },
+            items: (items ?? []).map((x: any) => shape(x)),
+            taste_profiles: (profiles ?? []).map((p: any) => ({ tag: tags.find((t) => t.id === p.tag_id)?.name, profile: p.profile, written_by: p.updated_by, updated: String(p.updated_at).slice(0, 10) })),
+            dismissed_suggestions: dismissed ?? [],
+            avoid_urls: [...new Set([...(allUrls ?? []), ...(sugUrls ?? [])].map((x: any) => x.url_normalized))],
+          });
+        },
+      );
+
+      server.registerTool(
+        'save_taste_profile',
+        {
+          description: "Saves the taste profile for one tag (a short description of the user's taste for that kind of item). Keep any wording the user wrote.",
+          inputSchema: z.object({ tag: z.string().min(1), profile: z.string().min(1).max(4000) }),
+        },
+        async ({ tag, profile }: { tag: string; profile: string }) => {
+          const { data: t } = await supabase.from('tags').select('id,name').ilike('name', tag).limit(1);
+          if (!t?.[0]) throw new Error(`Tag "${tag}" not found`);
+          const { error } = await supabase
+            .from('taste_profiles')
+            .upsert({ tag_id: t[0].id, profile, updated_by: 'ai', updated_at: new Date().toISOString() }, { onConflict: 'user_id,tag_id' });
+          if (error) throw new Error(error.message);
+          return text(`Saved taste profile for "${t[0].name}".`);
+        },
+      );
+
+      server.registerTool(
+        'add_suggestions',
+        {
+          description: 'Adds verified product suggestions to a request. They appear in the Shop Logger app for the user to keep or dismiss. Duplicates and already-saved products are skipped.',
+          inputSchema: z.object({
+            request_id: z.string().uuid(),
+            suggestions: z
+              .array(
+                z.object({
+                  url: httpUrl.describe('Product page URL you opened and verified'),
+                  title: z.string().min(1).max(500),
+                  retailer: z.string().max(200).optional(),
+                  price: z.number().nonnegative().optional(),
+                  currency: z.string().length(3).optional(),
+                  image_url: httpUrl.optional(),
+                  reason: z.string().min(1).max(2000).describe('One sentence on why it fits, referring to the saved items or profile'),
+                }),
+              )
+              .min(1)
+              .max(25),
+          }),
+        },
+        async ({ request_id, suggestions }: { request_id: string; suggestions: any[] }) => {
+          const { data: r } = await supabase.from('suggestion_requests').select('id').eq('id', request_id).maybeSingle();
+          if (!r) throw new Error('Request not found');
+          const { data: have } = await supabase.from('items').select('url_normalized').limit(5000);
+          const { data: prev } = await supabase.from('suggestions').select('url_normalized').limit(5000);
+          const seen = new Set([...(have ?? []), ...(prev ?? [])].map((x: any) => x.url_normalized));
+          const rows = [];
+          const skipped: string[] = [];
+          for (const s of suggestions) {
+            const n = normalizeUrl(s.url);
+            if (seen.has(n)) {
+              skipped.push(s.url);
+              continue;
+            }
+            seen.add(n);
+            rows.push({
+              request_id,
+              url: s.url,
+              url_normalized: n,
+              title: s.title,
+              retailer: s.retailer ?? null,
+              price: s.price ?? null,
+              currency: s.price == null ? null : (s.currency ?? 'USD').toUpperCase(),
+              image_url: s.image_url ?? null,
+              reason: s.reason,
+            });
+          }
+          if (rows.length) {
+            const { error } = await supabase.from('suggestions').insert(rows);
+            if (error) throw new Error(error.message);
+          }
+          return text({ added: rows.length, skipped_as_duplicates: skipped });
+        },
+      );
+
+      server.registerTool(
+        'complete_request',
+        {
+          description: 'Marks a suggestion request as done (or failed), with a short note for the user.',
+          inputSchema: z.object({ request_id: z.string().uuid(), note: z.string().max(4000), failed: z.boolean().default(false) }),
+        },
+        async ({ request_id, note, failed }: { request_id: string; note: string; failed: boolean }) => {
+          const { data, error } = await supabase
+            .from('suggestion_requests')
+            .update({ status: failed ? 'failed' : 'done', result_note: note, completed_at: new Date().toISOString() })
+            .eq('id', request_id)
+            .select('id');
+          if (error) throw new Error(error.message);
+          if (!data?.length) throw new Error('Request not found');
+          return text('Request completed. The user will see the results in Shop Logger > Suggestions.');
         },
       );
 

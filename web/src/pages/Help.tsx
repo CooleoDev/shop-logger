@@ -40,6 +40,20 @@ export function HelpPage() {
       </section>
 
       <section className="panel">
+        <h2>AI suggestions</h2>
+        <ol>
+          <li>Connect your AI assistant once. In Claude: Customize → Connectors → + → add a custom connector named <code>Shop Logger</code> with this URL, then approve on the Shop Logger page that opens:
+            <code className="block">https://bptjjkwscsiosaclbsul.supabase.co/functions/v1/mcp</code>
+            Gemini (Settings → Connected Apps → Add a custom app) and ChatGPT (custom connectors) take the same URL.
+          </li>
+          <li>In the Library, filter to a tag and click <strong>Ask AI</strong>. Pick what you want, edit the request, save.</li>
+          <li>In your AI assistant, say: <code>Check Shop Logger for suggestion requests and process them.</code></li>
+          <li>Results appear under <a href="#/suggestions">Suggestions</a>. <strong>Keep</strong> adds an item to your library; <strong>Dismiss</strong> (with an optional reason) teaches the AI what to avoid.</li>
+        </ol>
+        <p className="small muted">The AI only sees your own items. It can add suggestions and taste profiles but cannot change or delete your items.</p>
+      </section>
+
+      <section className="panel">
         <h2>Signing in</h2>
         <p className="small">New users (approved email addresses only): choose "Create an account" on the sign-in screen and pick a password. Use the same email and password on every computer, phone and in the extension; your items follow you everywhere. Each account sees only its own items.</p>
       </section>

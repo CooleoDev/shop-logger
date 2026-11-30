@@ -14,6 +14,8 @@ import { TagsPage } from './pages/Tags';
 import { ImportPage } from './pages/Import';
 import { SettingsPage } from './pages/Settings';
 import { HelpPage } from './pages/Help';
+import { SuggestionsPage } from './pages/Suggestions';
+import { inboxCounts } from '../../shared/suggest';
 
 /** Android share target and the iOS Shortcut arrive as ?url= / ?text= on the app root. */
 function captureShareParams() {
@@ -59,6 +61,10 @@ function App() {
   const [tags, setTags] = useState<Tag[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [counts, setCounts] = useState({ newSuggestions: 0, pending: 0 });
+  const refreshCounts = useCallback(() => {
+    inboxCounts(db).then(setCounts).catch(() => {});
+  }, []);
 
   useEffect(() => {
     db.auth.getSession().then(({ data }) => setSession(data.session));
@@ -84,6 +90,9 @@ function App() {
   useEffect(() => {
     if (userId) reload();
   }, [userId, reload]);
+  useEffect(() => {
+    if (userId) refreshCounts();
+  }, [userId, route.path, refreshCounts]);
 
   if (SUPABASE_URL.includes('YOUR-PROJECT'))
     return <div className="page"><p className="err">Not configured yet: the database address has not been set.</p></div>;
@@ -98,6 +107,7 @@ function App() {
   const data: AppData = { items, tags, loading, error, reload };
   const nav = [
     ['/', 'Library'],
+    ['/suggestions', 'Suggestions'],
     ['/add', 'Add'],
     ['/tags', 'Tags'],
     ['/import', 'Import'],
@@ -121,8 +131,11 @@ function App() {
     case '/help':
       page = <HelpPage />;
       break;
+    case '/suggestions':
+      page = <SuggestionsPage data={data} onCounts={refreshCounts} />;
+      break;
     default:
-      page = <Library data={data} query={route.query} />;
+      page = <Library data={data} query={route.query} onRequestCreated={refreshCounts} />;
   }
 
   return (
@@ -135,6 +148,11 @@ function App() {
           {nav.map(([p, label]) => (
             <a key={p} href={`#${p}`} className={route.path === p ? 'on' : ''}>
               {label}
+              {p === '/suggestions' && counts.newSuggestions + counts.pending > 0 && (
+                <span className="badge" title={`${counts.newSuggestions} new suggestions, ${counts.pending} requests in progress`}>
+                  {counts.newSuggestions || '…'}
+                </span>
+              )}
             </a>
           ))}
         </nav>
