@@ -114,7 +114,7 @@ export function AskAI({ tags, initialTagIds, itemCount, onClose, onCreated }: {
               Request (edit freely)
               <textarea rows={4} required value={text} onChange={(e) => { setText(e.target.value); setEdited(true); }} />
             </label>
-            <div className="row">
+            {template !== 'profile' && <div className="row">
               <label style={{ width: 110 }}>
                 How many
                 <input type="number" min={1} max={25} value={n} onChange={(e) => setN(Math.max(1, Math.min(25, Number(e.target.value) || 1)))} />
@@ -127,7 +127,7 @@ export function AskAI({ tags, initialTagIds, itemCount, onClose, onCreated }: {
                 Avoid retailers (optional)
                 <input placeholder="e.g. Wayfair, Amazon" value={exclude} onChange={(e) => setExclude(e.target.value)} />
               </label>
-            </div>
+            </div>}
             <div className="btnrow">
               <button className="primary" disabled={busy || !text.trim()}>{busy ? <span className="spinner" /> : 'Save request'}</button>
               {edited && <button type="button" className="link" onClick={() => setEdited(false)}>reset to template text</button>}

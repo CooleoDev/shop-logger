@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppData } from '../main';
 import { db } from '../db';
-import { formatPrice, type Tag } from '../../../shared/db';
+import { fetchMeta, formatPrice, type Tag } from '../../../shared/db';
 import {
   CLAUDE_PROMPT, deleteRequest, dismissSuggestion, keepSuggestion, listProfiles, listRequests, listSuggestions,
-  restoreSuggestion, saveProfile, setRequestStatus, type Suggestion, type SuggestionRequest, type TasteProfile,
+  restoreSuggestion, saveProfile, setRequestStatus, getOverall, saveOverall,
+  type OverallProfile, type Suggestion, type SuggestionRequest, type TasteProfile,
 } from '../../../shared/suggest';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -15,6 +16,7 @@ export function SuggestionsPage({ data, onCounts }: { data: AppData; onCounts: (
   const [reqs, setReqs] = useState<SuggestionRequest[]>([]);
   const [sugs, setSugs] = useState<Suggestion[]>([]);
   const [profiles, setProfiles] = useState<TasteProfile[]>([]);
+  const [overall, setOverall] = useState<OverallProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -24,7 +26,8 @@ export function SuggestionsPage({ data, onCounts }: { data: AppData; onCounts: (
     setErr(null);
     try {
       const r = await listRequests(db);
-      const [s, p] = await Promise.all([listSuggestions(db, r.map((x) => x.id)), listProfiles(db)]);
+      const [s, p, o] = await Promise.all([listSuggestions(db, r.map((x) => x.id)), listProfiles(db), getOverall(db)]);
+      setOverall(o);
       setReqs(r);
       setSugs(s);
       setProfiles(p);
@@ -56,6 +59,7 @@ export function SuggestionsPage({ data, onCounts }: { data: AppData; onCounts: (
         <button onClick={load} disabled={loading}>{loading ? <span className="spinner" /> : 'Refresh'}</button>
       </div>
       {err && <p className="banner err small">{err}</p>}
+      <OverallEditor overall={overall} onSaved={load} />
       {!loading && reqs.length === 0 && (
         <div className="panel">
           <p>No requests yet. In the Library, filter to a tag (e.g. "sconce") and click <strong>Ask AI</strong>.</p>
@@ -152,6 +156,52 @@ function RequestBlock({ r, sugs, showAll, tags, tagName, profiles, reload, reloa
   );
 }
 
+function OverallEditor({ overall, onSaved }: { overall: OverallProfile | null; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(overall?.profile ?? '');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setText(overall?.profile ?? ''), [overall?.profile]);
+  return (
+    <section className="panel">
+      <div className="btnrow" style={{ marginTop: 0, justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0 }}>Your overall taste</h2>
+        {!editing && <button className="small" onClick={() => setEditing(true)}>Edit</button>}
+      </div>
+      {!editing &&
+        (overall ? (
+          <>
+            <p style={{ whiteSpace: 'pre-wrap', margin: '6px 0' }}>{overall.profile}</p>
+            <p className="small muted" style={{ margin: 0 }}>Written by {overall.updated_by === 'ai' ? 'AI' : 'you'}, {overall.updated_at.slice(0, 10)}. The AI keeps your wording and builds on it.</p>
+          </>
+        ) : (
+          <p className="small muted" style={{ margin: '6px 0 0' }}>
+            Not written yet. Your AI writes it on its next run, or choose <strong>Ask AI → Describe my taste</strong>.
+          </p>
+        ))}
+      {editing && (
+        <div style={{ marginTop: 6 }}>
+          <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Overall, you like modern, colorful pieces from mid-level retailers…" />
+          <div className="btnrow" style={{ marginTop: 4 }}>
+            <button
+              className="small primary"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                await saveOverall(db, text).finally(() => setBusy(false));
+                setEditing(false);
+                onSaved();
+              }}
+            >
+              Save
+            </button>
+            <button className="small" onClick={() => { setEditing(false); setText(overall?.profile ?? ''); }}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ProfileEditor({ tagId, tagName, profile, onSaved }: { tagId: string; tagName: string; profile?: TasteProfile; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(profile?.profile ?? '');
@@ -192,6 +242,20 @@ function SuggestionCard({ s, tagIds, reload, reloadItems }: { s: Suggestion; tag
   const [why, setWhy] = useState('');
   const [broken, setBroken] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [img, setImg] = useState(s.image_url);
+  // fallback for suggestions saved without an image: look it up once and store it
+  useEffect(() => {
+    if (s.image_url || s.status !== 'new') return;
+    let live = true;
+    fetchMeta(db, s.url).then(async (m) => {
+      if (!live || !m.image) return;
+      setImg(m.image);
+      await db.from('suggestions').update({ image_url: m.image }).eq('id', s.id);
+    });
+    return () => {
+      live = false;
+    };
+  }, [s.id]);
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setErr(null);
@@ -207,7 +271,7 @@ function SuggestionCard({ s, tagIds, reload, reloadItems }: { s: Suggestion; tag
   return (
     <div className={`card ${s.status !== 'new' ? 'muted-card' : ''}`}>
       <a className="thumb" href={s.url} target="_blank" rel="noopener noreferrer">
-        {s.image_url && !broken ? <img src={s.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : <div className="noimg">No image</div>}
+        {img && !broken ? <img src={img} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : <div className="noimg">No image</div>}
       </a>
       <div className="body">
         <a className="title" href={s.url} target="_blank" rel="noopener noreferrer">{s.title || s.url}</a>
@@ -215,7 +279,7 @@ function SuggestionCard({ s, tagIds, reload, reloadItems }: { s: Suggestion; tag
         {s.reason && <div className="small">{s.reason}</div>}
         {s.status === 'new' && !dismissing && (
           <div className="actions">
-            <button className="small primary" disabled={busy} onClick={() => act(async () => { await keepSuggestion(db, s, tagIds); await reloadItems(); })}>Keep</button>
+            <button className="small primary" disabled={busy} onClick={() => act(async () => { await keepSuggestion(db, { ...s, image_url: img }, tagIds); await reloadItems(); })}>Keep</button>
             <button className="small" disabled={busy} onClick={() => setDismissing(true)}>Dismiss</button>
           </div>
         )}

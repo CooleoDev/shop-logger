@@ -47,10 +47,13 @@ export const TEMPLATES: { id: string; label: string; text: string }[] = [
   { id: 'same', label: 'Same item, better price', text: 'For my saved {tags}, find the same products at other retailers, with current prices.' },
   { id: 'complete', label: 'Complete the look', text: 'Suggest {n} coordinating pieces that go with my saved {tags} (for example matching fixtures, mirrors or hardware).' },
   { id: 'choose', label: 'Help me choose', text: 'Compare my saved {tags} candidates and tell me which to buy and why. Suggest up to {n} better alternatives if you find any.' },
+  { id: 'profile', label: 'Describe my taste (no suggestions)', text: 'Describe my taste: write my overall taste profile, and a profile for {tags}. No product suggestions needed.' },
   { id: 'custom', label: 'Custom', text: '' },
 ];
 
 export function fillTemplate(tpl: string, n: number, tagNames: string[]): string {
+  if (tpl.startsWith('Describe my taste'))
+    return tpl.replace('{tags}', tagNames.length ? tagNames.map((t) => `"${t}"`).join(' and ') : 'each of my main tags');
   const tags = tagNames.length ? tagNames.map((t) => `"${t}"`).join(' + ') + ' items' : 'items';
   return tpl.replace('{n}', String(n)).replace('{tags}', tags);
 }
@@ -151,5 +154,29 @@ export async function saveProfile(db: DB, tagId: string, profile: string): Promi
   const { error } = await db
     .from('taste_profiles')
     .upsert({ tag_id: tagId, profile: profile.trim(), updated_by: 'user', updated_at: new Date().toISOString() }, { onConflict: 'user_id,tag_id' });
+  if (error) throw error;
+}
+
+export interface OverallProfile {
+  profile: string;
+  updated_by: 'user' | 'ai';
+  updated_at: string;
+}
+
+export async function getOverall(db: DB): Promise<OverallProfile | null> {
+  const { data, error } = await db.from('overall_profiles').select('profile,updated_by,updated_at').maybeSingle();
+  if (error) throw error;
+  return (data as OverallProfile) ?? null;
+}
+
+export async function saveOverall(db: DB, profile: string): Promise<void> {
+  if (!profile.trim()) {
+    const { error } = await db.from('overall_profiles').delete().not('user_id', 'is', null);
+    if (error) throw error;
+    return;
+  }
+  const { error } = await db
+    .from('overall_profiles')
+    .upsert({ profile: profile.trim(), updated_by: 'user', updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
   if (error) throw error;
 }

@@ -7,17 +7,22 @@ import { pipeline } from 'npm:@supabase/middleware@1';
 import { withOAuthProtectedResource, withSupabase } from 'npm:@supabase/server@1';
 import { z } from 'npm:zod@^4.3.6';
 import { normalizeUrl } from './normalize.ts';
+import { extract, pageDataFromHtml } from './extract.ts';
 
 const INSTRUCTIONS = `Shop Logger holds products the user has saved while shopping, each with tags (e.g. "sconce", "bathroom", "Colby Cabins"), a status, notes, price, retailer, product description, specs, and a stored product photo.
 Status meaning: purchased and wishlist = strong evidence of the user's taste; candidate = being considered; rejected = "not this". The user's notes override everything.
 
 SUGGESTION REQUESTS. The user creates requests in the Shop Logger app ("find similar sconces under $300", etc.). When asked to check Shop Logger, or to process requests:
-1. list_requests, then for each queued request call get_request (this marks it as working). It returns the request, the saved items behind its tags, the current taste profile per tag, suggestions the user dismissed (with reasons), and URLs to avoid.
+1. list_requests, then for each queued request call get_request (this marks it as working). It returns the request, the saved items behind its tags, the user's overall taste profile, the taste profile per tag, all the user's tags, suggestions the user dismissed (with reasons), and URLs to avoid.
 2. Look at the photos of representative items with get_item_image (purchased and wishlist first; about 4 to 8 photos).
-3. Build or refresh a taste profile per tag and save it with save_taste_profile: price band, materials and finishes, style, scale and dimensions, typical retailers and their price tier, and what to avoid. If the existing profile was written by the user, keep their wording and only add to it.
+3. Taste profiles, written in second person and plainly ("Overall, you like ..."):
+   a. OVERALL profile (save_taste_profile without a tag): the user's taste across everything they save: styles, colors, materials, price level, the kinds of retailers (budget, mid-level, premium, designer), and dislikes. If it is missing or older than the newest items, build or refresh it from list_items across all tags (sample photos from several tags).
+   b. Per-TAG profile (save_taste_profile with the tag): "When it comes to sconces, you like ...": price band, materials and finishes, style, scale and dimensions, typical retailers and their price tier, what to avoid.
+   If an existing profile was written by the user, keep their wording and only add to it.
+   If the request only asks to describe the user's taste, write the profiles, then complete_request with a short summary and no suggestions.
 4. Search the web for products that fit the request text and the taste profile. Respect budget_max, exclude_retailers and max_results. Include retailers similar in price tier and style to the ones the user already uses, not only the same stores.
 5. Open every product page you intend to suggest. Confirm it is live, in stock where shown, and note the current price. Never invent or guess URLs. Skip anything in avoid_urls or similar to dismissed suggestions.
-6. Save results with add_suggestions: product page URL, title, retailer, price, currency, image URL if you have one, and a one-sentence reason that refers to the user's saved items or profile.
+6. Save results with add_suggestions: product page URL, title, retailer, price, currency, the product image URL (the og:image or main product photo of the page), and a one-sentence reason that refers to the user's saved items or profile. Shop Logger re-checks every page: dead links are refused (replace them), and missing images, titles and prices are filled in from the page when the store allows it.
 7. Finish with complete_request and a short note (what you searched, anything you could not verify). Fewer, verified suggestions are better than many unverified ones. If nothing suitable was found, complete the request with a note saying so.
 Results appear in the Shop Logger app's Suggestions page; the user does not need them repeated in the chat beyond a short summary.`;
 
@@ -51,6 +56,47 @@ const toB64 = (buf: ArrayBuffer) => {
   return btoa(bin);
 };
 
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+/** Opens a product page server-side: status plus product data (image, title, price) when the store allows it. */
+async function checkPage(url: string): Promise<{ status: number; data: ReturnType<typeof extract> | null; finalUrl: string }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      signal: ctrl.signal,
+      headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+    });
+    if (!res.ok || !res.body) {
+      await res.body?.cancel();
+      return { status: res.status, data: null, finalUrl: res.url || url };
+    }
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (total < 2_500_000) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+    }
+    await reader.cancel().catch(() => {});
+    const bytes = new Uint8Array(total);
+    let o = 0;
+    for (const c of chunks) {
+      bytes.set(c, o);
+      o += c.length;
+    }
+    const html = new TextDecoder().decode(bytes);
+    return { status: res.status, data: extract(pageDataFromHtml(html, res.url || url)), finalUrl: res.url || url };
+  } catch {
+    return { status: 0, data: null, finalUrl: url }; // timeout or network: unknown, not proof of a dead link
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const httpUrl = z.string().max(4000).refine((s) => /^https?:\/\//i.test(s), 'must be an http(s) URL');
 
 Deno.serve(
@@ -64,7 +110,7 @@ Deno.serve(
     };
 
     const handler = createMcpHandler(() => {
-      const server = new McpServer({ name: 'shop-logger', version: '0.2.0' }, { instructions: INSTRUCTIONS });
+      const server = new McpServer({ name: 'shop-logger', version: '0.3.0' }, { instructions: INSTRUCTIONS });
 
       server.registerTool(
         'whoami',
@@ -209,6 +255,8 @@ Deno.serve(
           const { data: profiles } = tags.length
             ? await supabase.from('taste_profiles').select('tag_id,profile,updated_by,updated_at').in('tag_id', tags.map((t) => t.id))
             : { data: [] };
+          const { data: overall } = await supabase.from('overall_profiles').select('profile,updated_by,updated_at').maybeSingle();
+          const { data: allTags } = await supabase.from('tags').select('name,item_tags(count)').order('name');
           const { data: dismissed } = await supabase.from('suggestions').select('title,retailer,price,url,dismiss_reason').eq('status', 'dismissed').order('created_at', { ascending: false }).limit(40);
           const { data: allUrls } = await supabase.from('items').select('url_normalized').limit(5000);
           const { data: sugUrls } = await supabase.from('suggestions').select('url_normalized').limit(5000);
@@ -223,6 +271,8 @@ Deno.serve(
               exclude_retailers: r.exclude_retailers || null,
             },
             items: (items ?? []).map((x: any) => shape(x)),
+            overall_profile: overall ? { profile: overall.profile, written_by: overall.updated_by, updated: String(overall.updated_at).slice(0, 10) } : null,
+            all_tags: (allTags ?? []).map((t: any) => ({ tag: t.name, items: t.item_tags?.[0]?.count ?? 0 })),
             taste_profiles: (profiles ?? []).map((p: any) => ({ tag: tags.find((t) => t.id === p.tag_id)?.name, profile: p.profile, written_by: p.updated_by, updated: String(p.updated_at).slice(0, 10) })),
             dismissed_suggestions: dismissed ?? [],
             avoid_urls: [...new Set([...(allUrls ?? []), ...(sugUrls ?? [])].map((x: any) => x.url_normalized))],
@@ -233,10 +283,18 @@ Deno.serve(
       server.registerTool(
         'save_taste_profile',
         {
-          description: "Saves the taste profile for one tag (a short description of the user's taste for that kind of item). Keep any wording the user wrote.",
-          inputSchema: z.object({ tag: z.string().min(1), profile: z.string().min(1).max(4000) }),
+          description:
+            "Saves a taste profile. Without a tag: the user's OVERALL taste across everything they save. With a tag: their taste for that kind of item. Write plainly in second person. Keep any wording the user wrote.",
+          inputSchema: z.object({ tag: z.string().min(1).optional().describe('Omit for the overall profile'), profile: z.string().min(1).max(4000) }),
         },
-        async ({ tag, profile }: { tag: string; profile: string }) => {
+        async ({ tag, profile }: { tag?: string; profile: string }) => {
+          if (!tag) {
+            const { error } = await supabase
+              .from('overall_profiles')
+              .upsert({ profile, updated_by: 'ai', updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+            if (error) throw new Error(error.message);
+            return text('Saved the overall taste profile.');
+          }
           const { data: t } = await supabase.from('tags').select('id,name').ilike('name', tag).limit(1);
           if (!t?.[0]) throw new Error(`Tag "${tag}" not found`);
           const { error } = await supabase
@@ -275,7 +333,7 @@ Deno.serve(
           const { data: have } = await supabase.from('items').select('url_normalized').limit(5000);
           const { data: prev } = await supabase.from('suggestions').select('url_normalized').limit(5000);
           const seen = new Set([...(have ?? []), ...(prev ?? [])].map((x: any) => x.url_normalized));
-          const rows = [];
+          const fresh: any[] = [];
           const skipped: string[] = [];
           for (const s of suggestions) {
             const n = normalizeUrl(s.url);
@@ -284,23 +342,47 @@ Deno.serve(
               continue;
             }
             seen.add(n);
+            fresh.push({ ...s, n });
+          }
+          // re-check each page (in parallel): refuse dead links, fill missing image/title/price
+          const checks = await Promise.all(fresh.map((s) => checkPage(s.url)));
+          const rows: any[] = [];
+          const refused: { url: string; why: string }[] = [];
+          let filledImages = 0;
+          fresh.forEach((s, i) => {
+            const c = checks[i];
+            if (c.status === 404 || c.status === 410) {
+              refused.push({ url: s.url, why: `page not found (HTTP ${c.status}); find a working page instead` });
+              return;
+            }
+            const d = c.data;
+            const image = s.image_url ?? d?.image ?? null;
+            if (!s.image_url && d?.image) filledImages++;
+            const price = s.price ?? d?.price ?? null;
             rows.push({
               request_id,
               url: s.url,
-              url_normalized: n,
-              title: s.title,
-              retailer: s.retailer ?? null,
-              price: s.price ?? null,
-              currency: s.price == null ? null : (s.currency ?? 'USD').toUpperCase(),
-              image_url: s.image_url ?? null,
+              url_normalized: s.n,
+              title: s.title || d?.title,
+              retailer: s.retailer ?? d?.retailer ?? null,
+              price,
+              currency: price == null ? null : (s.currency ?? d?.currency ?? 'USD').toUpperCase(),
+              image_url: image,
               reason: s.reason,
             });
-          }
+          });
           if (rows.length) {
             const { error } = await supabase.from('suggestions').insert(rows);
             if (error) throw new Error(error.message);
           }
-          return text({ added: rows.length, skipped_as_duplicates: skipped });
+          return text({
+            added: rows.length,
+            refused_dead_links: refused,
+            skipped_as_duplicates: skipped,
+            images_filled_from_page: filledImages,
+            still_missing_image: rows.filter((r) => !r.image_url).map((r) => r.url),
+            note: refused.length ? 'Replace the refused links with working product pages (call add_suggestions again).' : undefined,
+          });
         },
       );
 

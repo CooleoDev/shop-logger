@@ -125,5 +125,8 @@ describe('suggestion templates', () => {
   it('fills count and tags', () => {
     expect(fillTemplate(TEMPLATES[0].text, 8, ['sconce', 'bathroom'])).toBe('Find 8 products similar to my saved "sconce" + "bathroom" items, in the same price range.');
     expect(fillTemplate(TEMPLATES[0].text, 3, [])).toBe('Find 3 products similar to my saved items, in the same price range.');
+    const prof = TEMPLATES.find((t) => t.id === 'profile')!.text;
+    expect(fillTemplate(prof, 8, ['sconce'])).toBe('Describe my taste: write my overall taste profile, and a profile for "sconce". No product suggestions needed.');
+    expect(fillTemplate(prof, 8, [])).toContain('each of my main tags');
   });
 });
