@@ -1,4 +1,4 @@
-// OAuth consent page: an AI assistant (Claude, Gemini, ...) asks to use the Shop Logger connector.
+// OAuth consent page: an AI assistant (Claude, Gemini, ...) asks to use the Sideboard connector.
 // Supabase Auth sends the user here with ?authorization_id=...; we show who is asking and approve or deny.
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -47,12 +47,12 @@ function Consent() {
     location.href = (data as any).redirect_url;
   };
 
-  if (!authorizationId) return <Box><p className="err">This page is opened by an AI assistant when you connect it to Shop Logger. The link is missing its request ID.</p></Box>;
+  if (!authorizationId) return <Box><p className="err">This page is opened by an AI assistant when you connect it to Sideboard. The link is missing its request ID.</p></Box>;
   if (session === undefined) return <Box><span className="spinner" /></Box>;
   if (!session)
     return (
       <Box>
-        <p>An AI assistant wants to connect to your Shop Logger. Sign in first.</p>
+        <p>An AI assistant wants to connect to your Sideboard. Sign in first.</p>
         <Login db={db} emailLink />
       </Box>
     );
@@ -62,10 +62,10 @@ function Consent() {
   const client = details.client?.name || 'An AI assistant';
   return (
     <Box>
-      <h1>Connect {client} to Shop Logger?</h1>
+      <h1>Connect {client} to Sideboard?</h1>
       <p>
         <strong>{client}</strong> will be able to read your saved items, tags, notes, product details and images, and add
-        suggestions to your Shop Logger. It acts as <strong>{session.user.email}</strong> and sees only your items.
+        suggestions to your Sideboard. It acts as <strong>{session.user.email}</strong> and sees only your items.
       </p>
       <table className="simple small" style={{ margin: '8px 0 12px' }}>
         <tbody>
@@ -74,7 +74,7 @@ function Consent() {
         </tbody>
       </table>
       <p className="banner warn small">
-        Signed in to Shop Logger as <strong>{session.user.email}</strong>.{' '}
+        Signed in to Sideboard as <strong>{session.user.email}</strong>.{' '}
         <button className="link" onClick={() => db.auth.signOut({ scope: 'local' })}>Not you? Switch account</button>
       </p>
       <div className="btnrow">

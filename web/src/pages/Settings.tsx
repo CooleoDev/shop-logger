@@ -89,7 +89,7 @@ export function SettingsPage({ data, email }: { data: AppData; email: string }) 
 
       <section className="panel">
         <h2>Chrome extension</h2>
-        <p className="small"><a href="shop-logger-extension.zip" download>Download the extension (.zip)</a>. Install steps are on the <a href="#/help">Help</a> page.</p>
+        <p className="small"><a href="sideboard-extension.zip" download>Download the extension (.zip)</a>. Install steps are on the <a href="#/help">Help</a> page.</p>
         <p className="small muted">Web app version {APP_VERSION}</p>
       </section>
     </div>

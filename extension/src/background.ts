@@ -42,8 +42,8 @@ async function updateBadge(tabId: number, url?: string) {
     if (!url || !/^https?:/.test(url)) return badge(tabId, '');
     const idx = await loadIndex();
     const state = idx?.urls[normalizeUrl(url)];
-    if (state === undefined) badge(tabId, '', undefined, 'Save to Shop Logger');
-    else if (state) badge(tabId, '✓', '#2e7d4f', 'Saved in Shop Logger');
+    if (state === undefined) badge(tabId, '', undefined, 'Save to Sideboard');
+    else if (state) badge(tabId, '✓', '#2e7d4f', 'Saved in Sideboard');
     else badge(tabId, '!', '#b26a00', 'Saved, but no page snapshot yet. Click to capture one.');
   } catch {
     /* tab gone or offline: nothing to show */

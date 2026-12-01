@@ -41,6 +41,8 @@ export interface Tag {
   id: string;
   name: string;
   last_used_at: string;
+  /** Position in the Library's tab strip; null = not shown as a tab. */
+  tab_order?: number | null;
 }
 
 export type DB = SupabaseClient;
@@ -92,7 +94,7 @@ export async function findByUrl(db: DB, url: string): Promise<Item | null> {
 }
 
 export async function listTags(db: DB): Promise<Tag[]> {
-  const { data, error } = await db.from('tags').select('id,name,last_used_at').order('name');
+  const { data, error } = await db.from('tags').select('id,name,last_used_at,tab_order').order('name');
   if (error) throw error;
   return data ?? [];
 }
@@ -108,10 +110,10 @@ export async function ensureTags(db: DB, names: string[], existing: Tag[]): Prom
       out.push(found);
       continue;
     }
-    const { data, error } = await db.from('tags').insert({ name }).select('id,name,last_used_at').single();
+    const { data, error } = await db.from('tags').insert({ name }).select('id,name,last_used_at,tab_order').single();
     if (error) {
       // created concurrently on another device: fetch it
-      const { data: again } = await db.from('tags').select('id,name,last_used_at').ilike('name', name).limit(1);
+      const { data: again } = await db.from('tags').select('id,name,last_used_at,tab_order').ilike('name', name).limit(1);
       if (again?.[0]) out.push(again[0]);
       else throw error;
     } else {
@@ -120,6 +122,12 @@ export async function ensureTags(db: DB, names: string[], existing: Tag[]): Prom
     }
   }
   return out;
+}
+
+/** Show a tag as a Library tab (order = position) or hide it (null). The tag itself is kept. */
+export async function setTab(db: DB, tagId: string, order: number | null): Promise<void> {
+  const { error } = await db.from('tags').update({ tab_order: order }).eq('id', tagId);
+  if (error) throw error;
 }
 
 export async function setItemTags(db: DB, itemId: string, tagIds: string[]): Promise<void> {

@@ -29,9 +29,9 @@ export function Login({ db, onDone, emailLink }: { db: DB; onDone?: () => void; 
           : /invalid login/i.test(t)
             ? emailLink
               ? 'Wrong email or password. If you have not set a password yet, use "Email me a sign-in link".'
-              : 'Wrong email or password. Set a password on the Shop Logger website first (Settings).'
+              : 'Wrong email or password. Set a password on the Sideboard website first (Settings).'
             : /limited to approved|database error saving new user/i.test(t)
-              ? 'This email address is not approved for Shop Logger. Ask Leo to add it.'
+              ? 'This email address is not approved for Sideboard. Ask Leo to add it.'
               : /already registered/i.test(t)
                 ? 'An account with this email already exists. Sign in with your password instead.'
                 : t,
@@ -43,7 +43,7 @@ export function Login({ db, onDone, emailLink }: { db: DB; onDone?: () => void; 
 
   return (
     <div className="login">
-      <h2>Sign in to Shop Logger</h2>
+      <h2>Sign in to Sideboard</h2>
       <form
         className="form"
         onSubmit={(e) => {
@@ -104,7 +104,7 @@ export function Login({ db, onDone, emailLink }: { db: DB; onDone?: () => void; 
         <p className="small muted">
           {!emailLink ? (
             <>
-              No password yet? Sign in on the <a href={APP_URL} target="_blank" rel="noopener">Shop Logger website</a>, then set one under
+              No password yet? Sign in on the <a href={APP_URL} target="_blank" rel="noopener">Sideboard website</a>, then set one under
               Settings.
             </>
           ) : mode === 'password' ? (

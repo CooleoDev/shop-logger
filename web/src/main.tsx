@@ -14,6 +14,7 @@ import { TagsPage } from './pages/Tags';
 import { ImportPage } from './pages/Import';
 import { SettingsPage } from './pages/Settings';
 import { HelpPage } from './pages/Help';
+import { TastePage } from './pages/Taste';
 import { SuggestionsPage } from './pages/Suggestions';
 import { inboxCounts } from '../../shared/suggest';
 
@@ -108,6 +109,7 @@ function App() {
   const nav = [
     ['/', 'Library'],
     ['/suggestions', 'Suggestions'],
+    ['/taste', 'My taste'],
     ['/add', 'Add'],
     ['/tags', 'Tags'],
     ['/import', 'Import'],
@@ -131,6 +133,9 @@ function App() {
     case '/help':
       page = <HelpPage />;
       break;
+    case '/taste':
+      page = <TastePage />;
+      break;
     case '/suggestions':
       page = <SuggestionsPage data={data} onCounts={refreshCounts} />;
       break;
@@ -142,7 +147,7 @@ function App() {
     <>
       <header className="topbar">
         <a href="#/" className="brand">
-          <img src="icon-192.png" alt="" width={22} height={22} /> Shop Logger
+          <img src="icon-192.png" alt="" width={22} height={22} /> Sideboard
         </a>
         <nav>
           {nav.map(([p, label]) => (

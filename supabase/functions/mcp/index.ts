@@ -1,5 +1,5 @@
-// Shop Logger connector (MCP server).
-// Every request runs as the signed-in Shop Logger user (OAuth via Supabase Auth), so row-level
+// Sideboard connector (MCP server).
+// Every request runs as the signed-in Sideboard user (OAuth via Supabase Auth), so row-level
 // security limits each AI assistant to that user's own data. Tools are deliberately narrow:
 // read items, process suggestion requests, save taste profiles, add suggestions. No deletes of user data.
 import { createMcpHandler, McpServer } from 'npm:@modelcontextprotocol/server@^2.4.0';
@@ -9,11 +9,11 @@ import { z } from 'npm:zod@^4.3.6';
 import { normalizeUrl } from './normalize.ts';
 import { extract, pageDataFromHtml } from './extract.ts';
 
-const INSTRUCTIONS = `Shop Logger holds products the user has saved while shopping, each with tags (e.g. "sconce", "bathroom", "Colby Cabins"), a status, notes, price, retailer, product description, specs, and a stored product photo.
+const INSTRUCTIONS = `Sideboard (formerly called Shop Logger; the connector may still carry that name) holds products the user has saved while shopping, each with tags (e.g. "sconce", "bathroom", "Colby Cabins"), a status, notes, price, retailer, product description, specs, and a stored product photo.
 Status meaning: purchased and wishlist = strong evidence of the user's taste; candidate = being considered; rejected = "not this". The user's notes override everything.
 
-SUGGESTION REQUESTS. The user creates requests in the Shop Logger app ("find similar sconces under $300", etc.). When asked to check Shop Logger, or to process requests:
-1. list_requests, then for each queued request call get_request (this marks it as working). It returns the request, the saved items behind its tags, a compact catalog of ALL the user's saved items, the overall taste profile, the item-type profiles, suggestions the user dismissed (with reasons), and URLs to avoid.
+SUGGESTION REQUESTS. The user creates requests in the Sideboard app ("find similar sconces under $300", etc.). When asked to check Sideboard (or Shop Logger), or to process requests:
+1. list_requests, then for each queued request call get_request (this marks it as working). It returns the request, the saved items it is about (the items the user checked, or else the items with its tags), a compact catalog of ALL the user's saved items, the overall taste profile, the item-type profiles, suggestions the user dismissed (with reasons), and URLs to avoid.
 2. Look at the photos of representative items with get_item_image (purchased and wishlist first; about 4 to 8 photos).
 3. Taste profiles, written in second person and plainly:
    a. OVERALL profile (save_taste_profile): "Overall, you like ...": styles, colors, materials, price level, the kinds of retailers (budget, mid-level, premium, designer), and dislikes, across everything saved. Build it if missing; refresh it if items were added since it was updated (sample photos across item types).
@@ -21,11 +21,12 @@ SUGGESTION REQUESTS. The user creates requests in the Shop Logger app ("find sim
    If an existing profile was written by the user, keep their wording and only add to it.
    For the request itself, use the profile of the item type it is about; if there is none (too few items), rely on the overall profile and the items returned.
    If the request only asks to describe the user's taste, write the profiles, then complete_request with a short summary and no suggestions.
+   COMPARE requests ("Compare ... side by side", template compare): no web search for new products unless asked. Open each item's page (get_item has the saved page text; re-open the live page for current price and stock) and write the comparison in complete_request's note: one short block per item (name, price, size, materials and finish, quality and reviews, retailer, shipping and returns), then "Best overall:" and "Best value:" with reasons tied to the user's taste. Plain text, no tables, under 10,000 characters. Skip steps 4 to 6.
 4. Search the web for products that fit the request text and the taste profile. Respect budget_max, exclude_retailers and max_results. Include retailers similar in price tier and style to the ones the user already uses, not only the same stores.
 5. Open every product page you intend to suggest. Confirm it is live, in stock where shown, and note the current price. Never invent or guess URLs. Skip anything in avoid_urls or similar to dismissed suggestions.
-6. Save results with add_suggestions: product page URL, title, retailer, price, currency, the product image URL (the og:image or main product photo of the page), and a one-sentence reason that refers to the user's saved items or profile. Shop Logger re-checks every page: dead links are refused (replace them), and missing images, titles and prices are filled in from the page when the store allows it.
+6. Save results with add_suggestions: product page URL, title, retailer, price, currency, the product image URL (the og:image or main product photo of the page), and a one-sentence reason that refers to the user's saved items or profile. Sideboard re-checks every page: dead links are refused (replace them), and missing images, titles and prices are filled in from the page when the store allows it.
 7. Finish with complete_request and a short note (what you searched, anything you could not verify). Fewer, verified suggestions are better than many unverified ones. If nothing suitable was found, complete the request with a note saying so.
-Results appear in the Shop Logger app's Suggestions page; the user does not need them repeated in the chat beyond a short summary.`;
+Results appear on the Sideboard app's Suggestions page; the user does not need them repeated in the chat beyond a short summary.`;
 
 const text = (v: unknown) => ({ content: [{ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v, null, 1) }] });
 
@@ -111,12 +112,12 @@ Deno.serve(
     };
 
     const handler = createMcpHandler(() => {
-      const server = new McpServer({ name: 'shop-logger', version: '0.3.0' }, { instructions: INSTRUCTIONS });
+      const server = new McpServer({ name: 'sideboard', version: '0.5.0' }, { instructions: INSTRUCTIONS });
 
       server.registerTool(
         'whoami',
         {
-          description: 'Shows which Shop Logger account this connection uses, its item count, and how many suggestion requests are queued.',
+          description: 'Shows which Sideboard account this connection uses, its item count, and how many suggestion requests are queued.',
           inputSchema: z.object({}),
           annotations: { readOnlyHint: true },
         },
@@ -131,7 +132,7 @@ Deno.serve(
       server.registerTool(
         'list_tags',
         {
-          description: "Lists the user's Shop Logger tags with how many saved items carry each one.",
+          description: "Lists the user's Sideboard tags with how many saved items carry each one.",
           inputSchema: z.object({}),
           annotations: { readOnlyHint: true },
         },
@@ -213,17 +214,17 @@ Deno.serve(
       server.registerTool(
         'list_requests',
         {
-          description: 'Lists suggestion requests the user created in the Shop Logger app. Defaults to queued ones (waiting to be processed).',
+          description: 'Lists suggestion requests the user created in the Sideboard app. Defaults to queued ones (waiting to be processed).',
           inputSchema: z.object({ status: z.enum(['queued', 'working', 'done', 'failed', 'cancelled', 'all']).default('queued') }),
           annotations: { readOnlyHint: true },
         },
         async ({ status }: { status: string }) => {
-          let q = supabase.from('suggestion_requests').select('id,tag_ids,template,request_text,max_results,budget_max,exclude_retailers,status,created_at').order('created_at').limit(20);
+          let q = supabase.from('suggestion_requests').select('id,tag_ids,item_ids,template,request_text,max_results,budget_max,exclude_retailers,status,created_at').order('created_at').limit(20);
           if (status !== 'all') q = q.eq('status', status);
           const { data, error } = await q;
           if (error) throw new Error(error.message);
           const out = [];
-          for (const r of data ?? []) out.push({ ...r, tags: (await tagNames(r.tag_ids)).map((t) => t.name), tag_ids: undefined });
+          for (const r of data ?? []) out.push({ ...r, tags: (await tagNames(r.tag_ids)).map((t) => t.name), tag_ids: undefined, item_ids: undefined, checked_items: r.item_ids?.length || undefined });
           return text({ requests: out, note: out.length ? 'Call get_request for each one to process it.' : 'Nothing to process.' });
         },
       );
@@ -242,7 +243,8 @@ Deno.serve(
           if (r.status === 'queued') await supabase.from('suggestion_requests').update({ status: 'working', started_at: new Date().toISOString() }).eq('id', id);
           const tags = await tagNames(r.tag_ids);
           let itemIds: string[] | null = null;
-          if (tags.length) {
+          if (r.item_ids?.length) itemIds = r.item_ids;
+          else if (tags.length) {
             const { data: links } = await supabase.from('item_tags').select('item_id,tag_id').in('tag_id', tags.map((t) => t.id));
             const counts = new Map<string, number>();
             for (const l of links ?? []) counts.set(l.item_id, (counts.get(l.item_id) ?? 0) + 1);
@@ -250,7 +252,7 @@ Deno.serve(
             itemIds = [...counts.entries()].filter(([, n]) => n === tags.length).map(([i]) => i);
             if (!itemIds.length) itemIds = [...counts.keys()];
           }
-          let iq = supabase.from('items').select(ITEM_COLS).order('created_at', { ascending: false }).limit(60);
+          let iq = supabase.from('items').select(ITEM_COLS).order('created_at', { ascending: false }).limit(r.item_ids?.length ? 100 : 60);
           if (itemIds) iq = iq.in('id', itemIds.length ? itemIds : ['00000000-0000-0000-0000-000000000000']);
           const { data: items } = await iq;
           const { data: profiles } = await supabase.from('item_type_profiles').select('item_type,item_count,profile,updated_by,updated_at').order('item_count', { ascending: false });
@@ -266,6 +268,7 @@ Deno.serve(
               text: r.request_text,
               template: r.template,
               tags: tags.map((t) => t.name),
+              scope: r.item_ids?.length ? `only the ${r.item_ids.length} items the user checked (below)` : tags.length ? 'all items with these tags' : 'all items',
               max_results: r.max_results,
               budget_max: r.budget_max == null ? null : Number(r.budget_max),
               exclude_retailers: r.exclude_retailers || null,
@@ -345,7 +348,7 @@ Deno.serve(
       server.registerTool(
         'add_suggestions',
         {
-          description: 'Adds verified product suggestions to a request. They appear in the Shop Logger app for the user to keep or dismiss. Duplicates and already-saved products are skipped.',
+          description: 'Adds verified product suggestions to a request. They appear in the Sideboard app for the user to keep or dismiss. Duplicates and already-saved products are skipped.',
           inputSchema: z.object({
             request_id: z.string().uuid(),
             suggestions: z
@@ -426,8 +429,8 @@ Deno.serve(
       server.registerTool(
         'complete_request',
         {
-          description: 'Marks a suggestion request as done (or failed), with a short note for the user.',
-          inputSchema: z.object({ request_id: z.string().uuid(), note: z.string().max(4000), failed: z.boolean().default(false) }),
+          description: 'Marks a suggestion request as done (or failed), with a note for the user. For compare requests the note holds the full comparison.',
+          inputSchema: z.object({ request_id: z.string().uuid(), note: z.string().max(12000), failed: z.boolean().default(false) }),
         },
         async ({ request_id, note, failed }: { request_id: string; note: string; failed: boolean }) => {
           const { data, error } = await supabase
@@ -437,7 +440,7 @@ Deno.serve(
             .select('id');
           if (error) throw new Error(error.message);
           if (!data?.length) throw new Error('Request not found');
-          return text('Request completed. The user will see the results in Shop Logger > Suggestions.');
+          return text('Request completed. The user will see the results in Sideboard > Suggestions.');
         },
       );
 

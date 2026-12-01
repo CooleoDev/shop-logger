@@ -68,3 +68,16 @@ code.block { display: block; padding: 6px 8px; background: var(--chip); border-r
 
 .badge { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 5px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 11px; line-height: 16px; text-align: center; }
 .muted-card { opacity: .6; }
+
+/* Library tabs (boards) */
+.tabs { display: flex; gap: 2px; align-items: flex-end; border-bottom: 1px solid var(--line, #d8d8d2); margin: 0 0 10px; overflow-x: auto; scrollbar-width: thin; }
+.tab { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; border: 1px solid var(--line, #d8d8d2); border-bottom: 0; border-radius: 6px 6px 0 0; background: #eeeee8; padding: 4px 10px; font: inherit; cursor: pointer; margin-bottom: -1px; }
+.tab.on { background: #fff; border-bottom: 1px solid #fff; font-weight: 600; }
+span.tab { padding: 0 2px 0 0; }
+.tab .tab-label { border: 0; background: none; padding: 4px 4px 4px 10px; font: inherit; cursor: pointer; }
+.tab .tab-x { border: 0; background: none; padding: 2px 6px; cursor: pointer; color: #888; font-size: 15px; line-height: 1; border-radius: 4px; }
+.tab .tab-x:hover { background: #ddd; color: #333; }
+.tab-add { font-weight: 600; padding: 4px 12px; }
+.tab-new { display: inline-flex; gap: 4px; align-items: center; padding: 2px 4px; }
+.tab-new input { width: 180px; }
+.ai-note { margin-top: 6px; white-space: pre-wrap; max-height: 420px; overflow: auto; background: #f6f6f1; border-radius: 6px; padding: 6px 8px; }

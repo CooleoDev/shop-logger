@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "Shop Logger",
-  "short_name": "Shop Logger",
+  "name": "Sideboard",
+  "short_name": "Sideboard",
   "version": "0.1.0",
-  "description": "Save and tag product pages to your Shop Logger library.",
+  "description": "Save and tag product pages to your Sideboard.",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": {
-    "default_title": "Save to Shop Logger",
+    "default_title": "Save to Sideboard",
     "default_popup": "popup.html",
     "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
   },

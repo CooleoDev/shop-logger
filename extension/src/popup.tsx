@@ -107,7 +107,7 @@ function Popup() {
   return (
     <div className="pad">
       <header className="ph">
-        <strong>Shop Logger</strong>
+        <strong>Sideboard</strong>
         <a href={APP_URL} target="_blank" rel="noopener">Open library ↗</a>
       </header>
       {phase === 'loading' && <p><span className="spinner" /> Reading page…</p>}

@@ -148,7 +148,7 @@ export function ItemDetail({ item, tags, onClose, onChanged, onDeleted }: {
           )
         ) : (
           <p className="banner small">
-            No snapshot yet. Open this product page in desktop Chrome and click the Shop Logger icon; it will show a
+            No snapshot yet. Open this product page in desktop Chrome and click the Sideboard icon; it will show a
             "Capture snapshot" button.
           </p>
         )}

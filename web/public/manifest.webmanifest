@@ -1,6 +1,6 @@
 {
-  "name": "Shop Logger",
-  "short_name": "Shop Logger",
+  "name": "Sideboard",
+  "short_name": "Sideboard",
   "description": "Save and tag products you're considering buying.",
   "start_url": "./",
   "scope": "./",

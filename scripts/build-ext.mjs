@@ -1,4 +1,4 @@
-// Builds the Chrome extension into extension-dist/ and zips it as shop-logger-extension.zip.
+// Builds the Chrome extension into extension-dist/ and zips it as sideboard-extension.zip.
 import { build } from 'esbuild';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -29,5 +29,5 @@ const walk = (dir) => {
   }
 };
 walk(out);
-writeFileSync('shop-logger-extension.zip', await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
-console.log(`extension ${version} built: ${out}/ and shop-logger-extension.zip`);
+writeFileSync('sideboard-extension.zip', await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+console.log(`extension ${version} built: ${out}/ and sideboard-extension.zip`);

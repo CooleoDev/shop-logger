@@ -128,5 +128,8 @@ describe('suggestion templates', () => {
     const prof = TEMPLATES.find((t) => t.id === 'profile')!.text;
     expect(fillTemplate(prof, 8, ['sconce'])).toBe(prof);
     expect(prof).toContain('most common item types');
+    expect(fillTemplate(TEMPLATES[0].text, 5, ['sconce'], 3)).toBe('Find 5 products similar to the 3 items I checked, in the same price range.');
+    const cmp = TEMPLATES.find((t) => t.id === 'compare')!.text;
+    expect(fillTemplate(cmp, 5, ['sconce'])).toMatch(/^Compare my saved "sconce" items side by side/);
   });
 });

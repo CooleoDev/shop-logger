@@ -7,6 +7,8 @@ export type SuggestionStatus = 'new' | 'kept' | 'dismissed';
 export interface SuggestionRequest {
   id: string;
   tag_ids: string[];
+  /** Specific checked items; empty = use the tag filters. */
+  item_ids: string[];
   template: string;
   request_text: string;
   max_results: number;
@@ -43,26 +45,32 @@ export interface TasteProfile {
 }
 
 export const TEMPLATES: { id: string; label: string; text: string }[] = [
-  { id: 'similar', label: 'Find similar', text: 'Find {n} products similar to my saved {tags}, in the same price range.' },
-  { id: 'cheaper', label: 'Cheaper alternatives', text: 'Find {n} products like my saved {tags} at roughly 40% or less of their typical price.' },
-  { id: 'same', label: 'Same item, better price', text: 'For my saved {tags}, find the same products at other retailers, with current prices.' },
-  { id: 'complete', label: 'Complete the look', text: 'Suggest {n} coordinating pieces that go with my saved {tags} (for example matching fixtures, mirrors or hardware).' },
-  { id: 'choose', label: 'Help me choose', text: 'Compare my saved {tags} candidates and tell me which to buy and why. Suggest up to {n} better alternatives if you find any.' },
+  { id: 'similar', label: 'Find similar', text: 'Find {n} products similar to {tags}, in the same price range.' },
+  { id: 'cheaper', label: 'Cheaper alternatives', text: 'Find {n} products like {tags} at roughly 40% or less of their typical price.' },
+  { id: 'same', label: 'Same item, better price', text: 'For {tags}, find the same products at other retailers, with current prices.' },
+  { id: 'complete', label: 'Complete the look', text: 'Suggest {n} coordinating pieces that go with {tags} (for example matching fixtures, mirrors or hardware).' },
+  { id: 'choose', label: 'Help me choose', text: 'Compare the candidates among {tags} and tell me which to buy and why. Suggest up to {n} better alternatives if you find any.' },
+  { id: 'compare', label: 'Compare items', text: 'Compare {tags} side by side: price, size and dimensions, materials and finish, build quality and reviews, retailer, shipping and returns. Tell me the best overall and the best value, and why. No new suggestions needed.' },
   { id: 'profile', label: 'Describe my taste (no suggestions)', text: 'Describe my taste: write my overall taste profile and profiles for my most common item types. No product suggestions needed.' },
   { id: 'custom', label: 'Custom', text: '' },
 ];
 
-export function fillTemplate(tpl: string, n: number, tagNames: string[]): string {
+/** Templates that produce text (in the AI's note) rather than product suggestions. */
+export const NO_RESULTS_TEMPLATES = ['compare', 'profile'];
+
+export function fillTemplate(tpl: string, n: number, tagNames: string[], checkedCount = 0): string {
   if (tpl.startsWith('Describe my taste')) return tpl;
-  const tags = tagNames.length ? tagNames.map((t) => `"${t}"`).join(' + ') + ' items' : 'items';
+  const tags = checkedCount
+    ? `the ${checkedCount} items I checked`
+    : tagNames.length ? 'my saved ' + tagNames.map((t) => `"${t}"`).join(' + ') + ' items' : 'my saved items';
   return tpl.replace('{n}', String(n)).replace('{tags}', tags);
 }
 
-export const CLAUDE_PROMPT = 'Check Shop Logger for suggestion requests and process them.';
+export const CLAUDE_PROMPT = 'Check Sideboard for suggestion requests and process them.';
 
 export async function createRequest(
   db: DB,
-  r: { tag_ids: string[]; template: string; request_text: string; max_results: number; budget_max: number | null; exclude_retailers: string },
+  r: { tag_ids: string[]; item_ids: string[]; template: string; request_text: string; max_results: number; budget_max: number | null; exclude_retailers: string },
 ): Promise<SuggestionRequest> {
   const { data, error } = await db.from('suggestion_requests').insert(r).select('*').single();
   if (error) throw error;

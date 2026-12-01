@@ -1,6 +1,6 @@
 // Minimal service worker: makes the app installable and keeps the app shell available offline.
 // Data always comes from the network.
-const CACHE = 'shop-logger-shell-v1';
+const CACHE = 'shop-logger-shell-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {

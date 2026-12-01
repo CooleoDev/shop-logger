@@ -8,7 +8,7 @@ export function HelpPage() {
       <section className="panel">
         <h2>Desktop Chrome: the extension</h2>
         <ol>
-          <li><a href="shop-logger-extension.zip" download>Download the extension</a> and unzip it into a folder you keep (not a synced cloud folder).</li>
+          <li><a href="sideboard-extension.zip" download>Download the extension</a> and unzip it into a folder you keep (not a synced cloud folder).</li>
           <li>Open <code>chrome://extensions</code>, turn on <strong>Developer mode</strong>, click <strong>Load unpacked</strong> and pick the folder that contains <code>manifest.json</code>.</li>
           <li>Pin it via the puzzle-piece icon. Save a page by clicking the icon or pressing Alt+Shift+S (Option+Shift+S on Mac).</li>
           <li>Updating: unzip the new version over the same folder, then click the reload arrow on the extension's card.</li>
@@ -21,7 +21,7 @@ export function HelpPage() {
         <ol>
           <li>In Chrome, open this site and sign in.</li>
           <li>Menu ⋮ → <strong>Add to Home screen</strong> (or <strong>Install app</strong>).</li>
-          <li>On a product page: ⋮ → <strong>Share</strong> → <strong>Shop Logger</strong>.</li>
+          <li>On a product page: ⋮ → <strong>Share</strong> → <strong>Sideboard</strong>.</li>
         </ol>
       </section>
 
@@ -40,16 +40,22 @@ export function HelpPage() {
       </section>
 
       <section className="panel">
+        <h2>Tabs (boards)</h2>
+        <p className="small">Each tab in the Library shows the items with one tag, so you can keep a board per project (e.g. "Colby Cabins", "my house"). Click <strong>+</strong> to open a tab: pick an existing tag or type a new one. Click <strong>×</strong> to close a tab; the tag and its items are kept. To put items on a board, give them its tag (check items, then Add tag).</p>
+      </section>
+
+      <section className="panel">
         <h2>AI suggestions</h2>
         <ol>
-          <li>Connect your AI assistant once. In Claude: Customize → Connectors → + → add a custom connector named <code>Shop Logger</code> with this URL, then approve on the Shop Logger page that opens:
+          <li>Connect your AI assistant once. In Claude: Customize → Connectors → + → add a custom connector named <code>Sideboard</code> with this URL, then approve on the Sideboard page that opens:
             <code className="block">https://bptjjkwscsiosaclbsul.supabase.co/functions/v1/mcp</code>
             Gemini (Settings → Connected Apps → Add a custom app) and ChatGPT (custom connectors) take the same URL.
           </li>
-          <li>In the Library, filter to a tag and click <strong>Ask AI</strong>. Pick what you want, edit the request, save.</li>
-          <li>In your AI assistant, say: <code>Check Shop Logger for suggestion requests and process them.</code></li>
+          <li>In the Library, filter to a tag (or check specific items) and click <strong>Ask AI</strong>. Choose whether it covers the checked items or all items with the selected tags, pick what you want (find similar, cheaper, compare items, describe my taste...), edit the request, save.</li>
+          <li>In your AI assistant, say: <code>Check Sideboard for suggestion requests and process them.</code></li>
           <li>Results appear under <a href="#/suggestions">Suggestions</a>. <strong>Keep</strong> adds an item to your library; <strong>Dismiss</strong> (with an optional reason) teaches the AI what to avoid.</li>
         </ol>
+        <p className="small">Comparisons and other written answers appear as the AI's note on the request. Your taste profiles are under <a href="#/taste">My taste</a>, where you can read and edit them.</p>
         <p className="small muted">The AI only sees your own items. It can add suggestions and taste profiles but cannot change or delete your items.</p>
       </section>
 
