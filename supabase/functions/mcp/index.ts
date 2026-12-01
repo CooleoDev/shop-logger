@@ -1,7 +1,7 @@
 // Shop Logger connector (MCP server).
 // Every request runs as the signed-in Shop Logger user (OAuth via Supabase Auth), so row-level
 // security limits each AI assistant to that user's own data. Tools are deliberately narrow:
-// read items, process suggestion requests, save taste profiles, add suggestions. No deletes.
+// read items, process suggestion requests, save taste profiles, add suggestions. No deletes of user data.
 import { createMcpHandler, McpServer } from 'npm:@modelcontextprotocol/server@^2.4.0';
 import { pipeline } from 'npm:@supabase/middleware@1';
 import { withOAuthProtectedResource, withSupabase } from 'npm:@supabase/server@1';
@@ -13,12 +13,13 @@ const INSTRUCTIONS = `Shop Logger holds products the user has saved while shoppi
 Status meaning: purchased and wishlist = strong evidence of the user's taste; candidate = being considered; rejected = "not this". The user's notes override everything.
 
 SUGGESTION REQUESTS. The user creates requests in the Shop Logger app ("find similar sconces under $300", etc.). When asked to check Shop Logger, or to process requests:
-1. list_requests, then for each queued request call get_request (this marks it as working). It returns the request, the saved items behind its tags, the user's overall taste profile, the taste profile per tag, all the user's tags, suggestions the user dismissed (with reasons), and URLs to avoid.
+1. list_requests, then for each queued request call get_request (this marks it as working). It returns the request, the saved items behind its tags, a compact catalog of ALL the user's saved items, the overall taste profile, the item-type profiles, suggestions the user dismissed (with reasons), and URLs to avoid.
 2. Look at the photos of representative items with get_item_image (purchased and wishlist first; about 4 to 8 photos).
-3. Taste profiles, written in second person and plainly ("Overall, you like ..."):
-   a. OVERALL profile (save_taste_profile without a tag): the user's taste across everything they save: styles, colors, materials, price level, the kinds of retailers (budget, mid-level, premium, designer), and dislikes. If it is missing or older than the newest items, build or refresh it from list_items across all tags (sample photos from several tags).
-   b. Per-TAG profile (save_taste_profile with the tag): "When it comes to sconces, you like ...": price band, materials and finishes, style, scale and dimensions, typical retailers and their price tier, what to avoid.
+3. Taste profiles, written in second person and plainly:
+   a. OVERALL profile (save_taste_profile): "Overall, you like ...": styles, colors, materials, price level, the kinds of retailers (budget, mid-level, premium, designer), and dislikes, across everything saved. Build it if missing; refresh it if items were added since it was updated (sample photos across item types).
+   b. ITEM-TYPE profiles (save_item_type_profiles): group the catalog by what each item actually IS (sconce, rug, faucet, dining chair...), using titles and descriptions, regardless of tags. Many tags are context, not item types: places, properties, rooms, projects or people (e.g. "my house", "Colby Cabins", "bathroom", "gift ideas") never get a profile of their own; a sconce tagged "bathroom" and "my house" counts as a sconce. Merge near-duplicates (sconce / wall light / bathroom sconce = sconces). Profile only the 4 most common item types that have at least 4 saved items: "When it comes to sconces, you like ...": price band, materials and finishes, style, scale and dimensions, typical retailers and their price tier, what to avoid. Fewer than 4 qualifying types is fine; do not pad. Save them as one set; profiles you leave out are removed unless the user wrote them.
    If an existing profile was written by the user, keep their wording and only add to it.
+   For the request itself, use the profile of the item type it is about; if there is none (too few items), rely on the overall profile and the items returned.
    If the request only asks to describe the user's taste, write the profiles, then complete_request with a short summary and no suggestions.
 4. Search the web for products that fit the request text and the taste profile. Respect budget_max, exclude_retailers and max_results. Include retailers similar in price tier and style to the ones the user already uses, not only the same stores.
 5. Open every product page you intend to suggest. Confirm it is live, in stock where shown, and note the current price. Never invent or guess URLs. Skip anything in avoid_urls or similar to dismissed suggestions.
@@ -231,7 +232,7 @@ Deno.serve(
         'get_request',
         {
           description:
-            'Starts processing one suggestion request: marks it as working and returns everything needed: the request, the saved items behind its tags, taste profiles, dismissed suggestions with reasons, and URLs to avoid.',
+            'Starts processing one suggestion request: marks it as working and returns everything needed: the request, the saved items behind its tags, a catalog of all saved items, the overall and item-type taste profiles, dismissed suggestions with reasons, and URLs to avoid.',
           inputSchema: z.object({ id: z.string().uuid() }),
         },
         async ({ id }: { id: string }) => {
@@ -252,9 +253,8 @@ Deno.serve(
           let iq = supabase.from('items').select(ITEM_COLS).order('created_at', { ascending: false }).limit(60);
           if (itemIds) iq = iq.in('id', itemIds.length ? itemIds : ['00000000-0000-0000-0000-000000000000']);
           const { data: items } = await iq;
-          const { data: profiles } = tags.length
-            ? await supabase.from('taste_profiles').select('tag_id,profile,updated_by,updated_at').in('tag_id', tags.map((t) => t.id))
-            : { data: [] };
+          const { data: profiles } = await supabase.from('item_type_profiles').select('item_type,item_count,profile,updated_by,updated_at').order('item_count', { ascending: false });
+          const { data: catalog } = await supabase.from('items').select('id,title,status,price_at_save,item_tags(tags(name))').order('created_at', { ascending: false }).limit(600);
           const { data: overall } = await supabase.from('overall_profiles').select('profile,updated_by,updated_at').maybeSingle();
           const { data: allTags } = await supabase.from('tags').select('name,item_tags(count)').order('name');
           const { data: dismissed } = await supabase.from('suggestions').select('title,retailer,price,url,dismiss_reason').eq('status', 'dismissed').order('created_at', { ascending: false }).limit(40);
@@ -273,7 +273,11 @@ Deno.serve(
             items: (items ?? []).map((x: any) => shape(x)),
             overall_profile: overall ? { profile: overall.profile, written_by: overall.updated_by, updated: String(overall.updated_at).slice(0, 10) } : null,
             all_tags: (allTags ?? []).map((t: any) => ({ tag: t.name, items: t.item_tags?.[0]?.count ?? 0 })),
-            taste_profiles: (profiles ?? []).map((p: any) => ({ tag: tags.find((t) => t.id === p.tag_id)?.name, profile: p.profile, written_by: p.updated_by, updated: String(p.updated_at).slice(0, 10) })),
+            item_type_profiles: (profiles ?? []).map((p: any) => ({ item_type: p.item_type, items: p.item_count, profile: p.profile, written_by: p.updated_by, updated: String(p.updated_at).slice(0, 10) })),
+            catalog_of_all_items: (catalog ?? []).map((c: any) => ({
+              id: c.id, title: c.title, status: c.status, price: c.price_at_save == null ? null : Number(c.price_at_save),
+              tags: (c.item_tags ?? []).map((x: any) => x.tags?.name).filter(Boolean),
+            })),
             dismissed_suggestions: dismissed ?? [],
             avoid_urls: [...new Set([...(allUrls ?? []), ...(sugUrls ?? [])].map((x: any) => x.url_normalized))],
           });
@@ -283,25 +287,58 @@ Deno.serve(
       server.registerTool(
         'save_taste_profile',
         {
-          description:
-            "Saves a taste profile. Without a tag: the user's OVERALL taste across everything they save. With a tag: their taste for that kind of item. Write plainly in second person. Keep any wording the user wrote.",
-          inputSchema: z.object({ tag: z.string().min(1).optional().describe('Omit for the overall profile'), profile: z.string().min(1).max(4000) }),
+          description: "Saves the user's OVERALL taste profile (across everything they save). Write plainly in second person (\"Overall, you like ...\"). Keep any wording the user wrote.",
+          inputSchema: z.object({ profile: z.string().min(1).max(6000) }),
         },
-        async ({ tag, profile }: { tag?: string; profile: string }) => {
-          if (!tag) {
-            const { error } = await supabase
-              .from('overall_profiles')
-              .upsert({ profile, updated_by: 'ai', updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
-            if (error) throw new Error(error.message);
-            return text('Saved the overall taste profile.');
-          }
-          const { data: t } = await supabase.from('tags').select('id,name').ilike('name', tag).limit(1);
-          if (!t?.[0]) throw new Error(`Tag "${tag}" not found`);
+        async ({ profile }: { profile: string }) => {
           const { error } = await supabase
-            .from('taste_profiles')
-            .upsert({ tag_id: t[0].id, profile, updated_by: 'ai', updated_at: new Date().toISOString() }, { onConflict: 'user_id,tag_id' });
+            .from('overall_profiles')
+            .upsert({ profile, updated_by: 'ai', updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
           if (error) throw new Error(error.message);
-          return text(`Saved taste profile for "${t[0].name}".`);
+          return text('Saved the overall taste profile.');
+        },
+      );
+
+      server.registerTool(
+        'save_item_type_profiles',
+        {
+          description:
+            'Saves the taste profiles for the user\'s most common ITEM TYPES (what the items are, e.g. "sconces", "rugs"; never context tags like a place, property, room or project). Up to 4 types, each with at least 4 saved items. This is the complete set: AI-written profiles for types not included are removed; profiles the user wrote are always kept.',
+          inputSchema: z.object({
+            profiles: z
+              .array(
+                z.object({
+                  item_type: z.string().min(1).max(80).describe('Plural item type, e.g. "sconces"'),
+                  item_count: z.number().int().min(4).describe('How many saved items are of this type'),
+                  profile: z.string().min(1).max(4000).describe('"When it comes to sconces, you like ..."'),
+                }),
+              )
+              .max(4),
+          }),
+        },
+        async ({ profiles }: { profiles: { item_type: string; item_count: number; profile: string }[] }) => {
+          const key = (t: string) => t.trim().toLowerCase();
+          const keys = new Set(profiles.map((p) => key(p.item_type)));
+          if (keys.size !== profiles.length) throw new Error('Each item type may appear only once.');
+          const { data: existing } = await supabase.from('item_type_profiles').select('type_key,updated_by');
+          const userWritten = new Set<string>((existing ?? []).filter((e: any) => e.updated_by === 'user').map((e: any) => e.type_key));
+          const stale = (existing ?? []).filter((e: any) => e.updated_by === 'ai' && !keys.has(e.type_key)).map((e: any) => e.type_key);
+          if (stale.length) {
+            const { error } = await supabase.from('item_type_profiles').delete().in('type_key', stale);
+            if (error) throw new Error(error.message);
+          }
+          const now = new Date().toISOString();
+          for (const p of profiles) {
+            const { error } = await supabase
+              .from('item_type_profiles')
+              .upsert({ item_type: p.item_type.trim(), item_count: p.item_count, profile: p.profile, updated_by: 'ai', updated_at: now }, { onConflict: 'user_id,type_key' });
+            if (error) throw new Error(error.message);
+          }
+          return text({
+            saved: profiles.map((p) => p.item_type),
+            removed_old_ai_profiles: stale,
+            note: [...userWritten].some((k) => keys.has(k)) ? 'Some of these had user-written profiles; make sure you kept their wording.' : undefined,
+          });
         },
       );
 

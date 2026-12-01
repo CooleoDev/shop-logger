@@ -60,6 +60,7 @@ export function SuggestionsPage({ data, onCounts }: { data: AppData; onCounts: (
       </div>
       {err && <p className="banner err small">{err}</p>}
       <OverallEditor overall={overall} onSaved={load} />
+      <TypeProfiles profiles={profiles} onSaved={load} />
       {!loading && reqs.length === 0 && (
         <div className="panel">
           <p>No requests yet. In the Library, filter to a tag (e.g. "sconce") and click <strong>Ask AI</strong>.</p>
@@ -74,7 +75,6 @@ export function SuggestionsPage({ data, onCounts }: { data: AppData; onCounts: (
           showAll={showAll}
           tags={data.tags}
           tagName={tagName}
-          profiles={profiles}
           reload={load}
           reloadItems={data.reload}
         />
@@ -83,8 +83,8 @@ export function SuggestionsPage({ data, onCounts }: { data: AppData; onCounts: (
   );
 }
 
-function RequestBlock({ r, sugs, showAll, tags, tagName, profiles, reload, reloadItems }: {
-  r: SuggestionRequest; sugs: Suggestion[]; showAll: boolean; tags: Tag[]; tagName: (id: string) => string; profiles: TasteProfile[];
+function RequestBlock({ r, sugs, showAll, tags, tagName, reload, reloadItems }: {
+  r: SuggestionRequest; sugs: Suggestion[]; showAll: boolean; tags: Tag[]; tagName: (id: string) => string;
   reload: () => Promise<void>; reloadItems: () => Promise<void>;
 }) {
   const [copied, setCopied] = useState(false);
@@ -138,10 +138,6 @@ function RequestBlock({ r, sugs, showAll, tags, tagName, profiles, reload, reloa
           )}
         </div>
       </div>
-
-      {r.tag_ids.map((t) => (
-        <ProfileEditor key={t} tagId={t} tagName={tagName(t)} profile={profiles.find((p) => p.tag_id === t)} onSaved={reload} />
-      ))}
 
       {pending && <p className="small muted" style={{ marginTop: 8 }}><span className="spinner" /> This page refreshes every 20 seconds while your AI works.</p>}
       {visible.length > 0 && (
@@ -202,32 +198,56 @@ function OverallEditor({ overall, onSaved }: { overall: OverallProfile | null; o
   );
 }
 
-function ProfileEditor({ tagId, tagName, profile, onSaved }: { tagId: string; tagName: string; profile?: TasteProfile; onSaved: () => void }) {
+function TypeProfiles({ profiles, onSaved }: { profiles: TasteProfile[]; onSaved: () => void }) {
+  const [adding, setAdding] = useState(false);
+  const [newType, setNewType] = useState('');
+  return (
+    <section className="panel">
+      <strong>Taste by item type</strong>{' '}
+      <span className="small muted">
+        Your most common kinds of item (up to 4, each with at least 4 saved), grouped by what they are rather than by tag. The AI writes and refreshes these.
+      </span>
+      {profiles.length === 0 && <p className="small muted" style={{ margin: '6px 0 0' }}>None yet. Ask AI with "Describe my taste" to create them.</p>}
+      {profiles.map((p) => <ProfileEditor key={p.item_type} itemType={p.item_type} profile={p} onSaved={onSaved} />)}
+      <div className="small" style={{ marginTop: 8 }}>
+        {adding ? (
+          <span className="btnrow" style={{ marginTop: 0 }}>
+            <input style={{ maxWidth: 220 }} value={newType} onChange={(e) => setNewType(e.target.value)} placeholder="Item type, e.g. rugs" />
+            <button className="small" disabled={!newType.trim()} onClick={async () => { await saveProfile(db, newType, `When it comes to ${newType.trim()}, you like `); setAdding(false); setNewType(''); onSaved(); }}>Add</button>
+            <button className="small" onClick={() => setAdding(false)}>Cancel</button>
+          </span>
+        ) : (
+          <button className="link" onClick={() => setAdding(true)}>+ Add an item type yourself</button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ProfileEditor({ itemType, profile, onSaved }: { itemType: string; profile: TasteProfile; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState(profile?.profile ?? '');
+  const [text, setText] = useState(profile.profile);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setText(profile?.profile ?? ''), [profile?.profile]);
+  useEffect(() => setText(profile.profile), [profile.profile]);
+  const save = async (value: string) => {
+    setBusy(true);
+    await saveProfile(db, itemType, value, profile.item_count).finally(() => setBusy(false));
+    onSaved();
+  };
   return (
     <div className="small" style={{ marginTop: 8 }}>
       <button className="link" onClick={() => setOpen((o) => !o)}>
-        {open ? '▾' : '▸'} Taste profile for "{tagName}"
+        {open ? '▾' : '▸'} {itemType}
       </button>{' '}
-      <span className="muted">{profile ? `(by ${profile.updated_by === 'ai' ? 'AI' : 'you'}, ${profile.updated_at.slice(0, 10)})` : '(none yet; the AI writes one on its first run)'}</span>
+      <span className="muted">
+        ({profile.item_count ? `${profile.item_count} items, ` : ''}by {profile.updated_by === 'ai' ? 'AI' : 'you'}, {profile.updated_at.slice(0, 10)})
+      </span>
       {open && (
         <div style={{ marginTop: 4 }}>
-          <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. aged brass, glass shades, $150–300, traditional; no chrome" />
+          <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} />
           <div className="btnrow" style={{ marginTop: 4 }}>
-            <button
-              className="small primary"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                await saveProfile(db, tagId, text).finally(() => setBusy(false));
-                onSaved();
-              }}
-            >
-              Save profile
-            </button>
+            <button className="small primary" disabled={busy} onClick={() => save(text)}>Save</button>
+            <button className="small danger" disabled={busy} onClick={() => { if (confirm(`Delete the "${itemType}" profile?`)) save(''); }}>Delete</button>
             <span className="muted">The AI keeps your wording and builds on it.</span>
           </div>
         </div>
